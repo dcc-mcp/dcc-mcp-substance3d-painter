@@ -6,7 +6,7 @@ description: >-
   disabling the channels a layer contributes, or setting uniform channel values.
   Not for creating layers, importing textures, or painting strokes.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:

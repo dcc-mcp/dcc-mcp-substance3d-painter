@@ -79,7 +79,7 @@ installation, live verification, upgrades, and uninstall. See
 [install.md](install.md) for exact Windows, macOS, and Linux commands and the
 manual environment path.
 
-The lifecycle uses the released Core 0.20.15 Install SOP contract. Readiness is
+The lifecycle uses the released Core 0.22.2 Install SOP contract. Readiness is
 fail-closed unless the registry, independently observed process identity, and
 in-host diagnostics all bind the same Painter executable, start identity,
 process-owned loopback listener, adapter payload, and receipt. CI uses hermetic
