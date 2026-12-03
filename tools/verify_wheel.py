@@ -42,10 +42,10 @@ def main(argv: list[str]) -> int:
             if Requirement(value).name == "dcc-mcp-core"
         ]
         if len(core_requirements) != 1 or str(core_requirements[0].specifier) not in {
-            "<1.0.0,>=0.20.15",
-            ">=0.20.15,<1.0.0",
+            "<1.0.0,>=0.22.2",
+            ">=0.22.2,<1.0.0",
         }:
-            raise SystemExit("wheel metadata does not require released Core 0.20.15")
+            raise SystemExit("wheel metadata does not require released Core 0.22.2")
         installer = archive.read("dcc_mcp_substance3d_painter/_installer.py").decode("utf-8")
         if "_install_contract" in installer or "except ImportError" in installer:
             raise SystemExit("wheel contains an adapter-owned Install SOP compatibility fallback")

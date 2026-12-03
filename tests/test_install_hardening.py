@@ -118,9 +118,9 @@ def test_uses_released_core_02015_contract_and_official_schema() -> None:
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8").replace(" ", "")
     runbook = (root / "install.md").read_text(encoding="utf-8")
 
-    assert _installer.MIN_CORE_VERSION == "0.20.15"
-    assert "dcc-mcp-core>=0.20.15,<1.0.0" in pyproject
-    assert "dcc-mcp-core>=0.20.15" in runbook
+    assert _installer.MIN_CORE_VERSION == "0.22.2"
+    assert "dcc-mcp-core>=0.22.2,<1.0.0" in pyproject
+    assert "dcc-mcp-core>=0.22.2" in runbook
     assert not (root / "src" / "dcc_mcp_substance3d_painter" / "_install_contract.py").exists()
 
     from dcc_mcp_core.deployment import load_install_sop_schema
@@ -403,7 +403,7 @@ def test_distribution_record_digest_must_match_the_imported_module(tmp_path: Pat
     trusted = tmp_path / "site-packages"
     module = trusted / "dcc_mcp_core" / "__init__.py"
     module.parent.mkdir(parents=True)
-    module.write_text("__version__ = '0.20.15'\n", encoding="utf-8")
+    module.write_text("__version__ = '0.22.2'\n", encoding="utf-8")
     original = module.read_bytes()
     digest = base64.urlsafe_b64encode(hashlib.sha256(original).digest()).rstrip(b"=").decode("ascii")
     module.write_text("__version__ = 'tampered'\n", encoding="utf-8")

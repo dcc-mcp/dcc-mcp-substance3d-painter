@@ -23,7 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
-dependencies = ["dcc-mcp-core>=0.20.15,<1.0.0"]
+dependencies = ["dcc-mcp-core>=0.22.2,<1.0.0"]
 
 [project.scripts]
 dcc-mcp-substance3d-painter = "dcc_mcp_substance3d_painter.install_cli:main"

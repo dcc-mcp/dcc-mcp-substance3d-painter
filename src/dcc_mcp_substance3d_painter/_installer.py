@@ -46,7 +46,7 @@ from dcc_mcp_substance3d_painter.__version__ import __version__
 
 DCC_TYPE = "substance3d_painter"
 COMMAND = "dcc-mcp-substance3d-painter"
-MIN_CORE_VERSION = "0.20.15"
+MIN_CORE_VERSION = "0.22.2"
 MIN_PAINTER_VERSION = (7, 2)
 
 # Value of the report document's own `schema_version` field. Kept in sync with
