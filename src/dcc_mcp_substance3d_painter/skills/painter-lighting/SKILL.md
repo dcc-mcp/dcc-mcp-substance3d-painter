@@ -6,7 +6,7 @@ description: >-
   Use when setting up an HDRI, matching a look-dev environment, or reading the
   current lighting configuration. Not for lamps, shadows, or light rigs.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:

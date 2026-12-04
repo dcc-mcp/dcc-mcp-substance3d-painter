@@ -6,7 +6,7 @@ description: >-
   PBR layers, masks and generators, baking mesh maps, importing resources, or exporting.
   Not for arbitrary JavaScript execution.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:
@@ -22,7 +22,7 @@ metadata:
 # Painter Project
 
 Every tool in this skill runs through Painter's main-thread bridge and returns
-a core job envelope. Use `--wait` when calling through `dcc-mcp-cli`, or poll
+a core job envelope. Use `--wait` when calling through `dccmcp`, or poll
 `jobs_get_status` with the returned `job_id` until the job is terminal.
 
 `execute_materialized_script` is the bounded companion to Core's
