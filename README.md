@@ -25,13 +25,16 @@ Re-run the generator after changing the catalog.
 
 ## Agent workflow
 
-AI agents should use the shared gateway through `dcc-mcp-cli`; IDE users may
-continue to use the MCP endpoint. Prefer typed skills and tools over raw scripts.
+AI agents should use the official `dccmcp` CLI through the shared gateway;
+IDE users may continue to use the MCP endpoint. Agents that prefer a Skill can
+install the official `dcc-mcp` Skill and use the same CLI commands. Prefer typed
+skills and tools over raw scripts.
 
 ### Install or update the CLI
 
-`dcc-mcp-cli` is the preferred control path for every shell-capable agent. If
-it is missing, ask the user before installing the latest official release:
+`dccmcp` is the preferred control path for every shell-capable agent. Install
+the latest official release from the
+[dcc-mcp-cli repository](https://github.com/dcc-mcp/dcc-mcp-cli):
 
 ```bash
 # Linux/macOS
@@ -41,11 +44,15 @@ curl -fsSL https://raw.githubusercontent.com/dcc-mcp/dcc-mcp-core/main/scripts/i
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/dcc-mcp/dcc-mcp-core/main/scripts/install-cli.ps1 | iex"
 ```
 
+For an agent workflow, install the official
+[`dcc-mcp` Skill](https://clawhub.ai/loonghao/skills/dcc-mcp) and ask the agent
+to follow it; the Skill uses the same `dccmcp` commands shown below.
+
 Keep an official build current through the release manifest:
 
 ```bash
-dcc-mcp-cli update check
-dcc-mcp-cli update apply
+dccmcp update check
+dccmcp update apply
 ```
 
 `update apply` downloads and stages the latest CLI for the next launch. It
@@ -53,16 +60,17 @@ does not update a running `dcc-mcp-server`; update that server in its own
 environment.
 
 ```bash
-dcc-mcp-cli dcc-types
-dcc-mcp-cli list
-dcc-mcp-cli search --query "<task>" --dcc-type substance3d_painter
-dcc-mcp-cli describe <tool-slug>
-dcc-mcp-cli call <tool-slug> --json '{"key":"value"}'
+dccmcp dcc-types
+dccmcp list
+dccmcp search --query "<task>" --dcc-type substance3d_painter
+dccmcp describe <tool-slug>
+dccmcp call <tool-slug> --json '{"key":"value"}'
 ```
 
-`dcc-types` reports release-catalog support; `list` reports live sessions. If a
-tool belongs to an inactive progressive skill, call `dcc-mcp-cli load-skill <skill-name> --dcc-type substance3d_painter` before retrying. For post-task improvement,
-attach a stable session id with `--meta-json`, query `dcc-mcp-cli stats --range 24h --session-id <task-id>`, then pass the bounded evidence to the
+`dcc-types` reports release-catalog support; `list` reports live sessions. Run
+`dccmcp doctor` to inspect the gateway connection. If a tool belongs to an
+inactive progressive skill, call `dccmcp load-skill <skill-name> --dcc-type substance3d_painter` before retrying. For post-task improvement,
+attach a stable session id with `--meta-json`, query `dccmcp stats --range 24h --session-id <task-id>`, then pass the bounded evidence to the
 `review_skill_improvement` prompt from `dcc-mcp-skills-creator`.
 
 
@@ -79,7 +87,7 @@ installation, live verification, upgrades, and uninstall. See
 [install.md](install.md) for exact Windows, macOS, and Linux commands and the
 manual environment path.
 
-The lifecycle uses the released Core 0.20.15 Install SOP contract. Readiness is
+The lifecycle uses the released Core 0.22.2 Install SOP contract. Readiness is
 fail-closed unless the registry, independently observed process identity, and
 in-host diagnostics all bind the same Painter executable, start identity,
 process-owned loopback listener, adapter payload, and receipt. CI uses hermetic

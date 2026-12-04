@@ -113,14 +113,14 @@ def _patch_verify_prerequisites(
     )
 
 
-def test_uses_released_core_02015_contract_and_official_schema() -> None:
+def test_uses_released_core_0222_contract_and_official_schema() -> None:
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8").replace(" ", "")
     runbook = (root / "install.md").read_text(encoding="utf-8")
 
-    assert _installer.MIN_CORE_VERSION == "0.20.15"
-    assert "dcc-mcp-core>=0.20.15,<1.0.0" in pyproject
-    assert "dcc-mcp-core>=0.20.15" in runbook
+    assert _installer.MIN_CORE_VERSION == "0.22.2"
+    assert "dcc-mcp-core>=0.22.2,<1.0.0" in pyproject
+    assert "dcc-mcp-core>=0.22.2" in runbook
     assert not (root / "src" / "dcc_mcp_substance3d_painter" / "_install_contract.py").exists()
 
     from dcc_mcp_core.deployment import load_install_sop_schema
