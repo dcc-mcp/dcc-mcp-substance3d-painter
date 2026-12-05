@@ -8,7 +8,7 @@ path and starts the embedded DCC-MCP server on Painter's main thread.
 
 - Substance 3D Painter 7.2 or newer.
 - Python 3.9 or newer for the wheel environment.
-- `dcc-mcp-core>=0.20.15,<1.0.0` in that same environment.
+- `dcc-mcp-core>=0.22.2,<1.0.0` in that same environment.
 - Write access to the current user's Painter resource profile.
 
 Install or update the wheel in the exact interpreter that the lifecycle
@@ -128,7 +128,7 @@ preserved and reported instead of being deleted.
   `--dcc-path`. The installer fails closed when trusted executable or bundle
   version metadata is unavailable.
 - **Python/Core import (exit 10):** reinstall the wheel and
-  `dcc-mcp-core>=0.20.15` using the exact `--python` interpreter. Do not use
+  `dcc-mcp-core>=0.22.2` using the exact `--python` interpreter. Do not use
   credentials or a different shell's Python implicitly.
 - **Partial or repair state (exit 10):** keep the reported files in place and
   rerun `install --yes`; unreceipted files are never overwritten.

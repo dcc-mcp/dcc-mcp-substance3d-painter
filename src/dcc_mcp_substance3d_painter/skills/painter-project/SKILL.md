@@ -6,7 +6,7 @@ description: >-
   PBR layers, masks and generators, baking mesh maps, importing resources, or exporting.
   Not for arbitrary JavaScript execution.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:
