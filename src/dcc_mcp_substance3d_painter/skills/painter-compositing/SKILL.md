@@ -6,7 +6,7 @@ description: >-
   stacking layers non-destructively or tuning how one layer combines with another.
   Not for creating or deleting layers, and not for painting strokes.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:

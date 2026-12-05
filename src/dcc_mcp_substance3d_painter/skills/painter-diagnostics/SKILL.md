@@ -2,7 +2,7 @@
 name: painter-diagnostics
 description: Read-only readiness diagnostics for a running Substance 3D Painter adapter.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:
