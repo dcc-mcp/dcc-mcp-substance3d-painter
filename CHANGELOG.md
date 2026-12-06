@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.6.3...v0.6.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* require dcc-mcp-core 0.22.2 for the shared registry ([#61](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/issues/61)) ([af0567f](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/af0567fbe95c78079d64c91115cfa316cc608a77))
+
+
+### Documentation
+
+* refresh the generated DCC-MCP host matrix pointer ([0b02c81](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/0b02c81a5c3e01d20108c2dab2d940a2bf47fb58))
+* refresh the generated DCC-MCP host matrix pointer ([88b03ec](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/88b03ec3dbfc482507bdab53e2abf4dbcd4a6ec8))
+* refresh the generated DCC-MCP host matrix pointer ([#58](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/issues/58)) ([a955a43](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/a955a43348c7ff5bde7cb0be371bf413bf75b887))
+
 ## [0.6.3](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.6.2...v0.6.3) (2026-10-17)
 
 
