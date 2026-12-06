@@ -28,9 +28,15 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.9", "3.11", "3.12", "3.13"]
         exclude:
+          # ubuntu-latest (Ubuntu 26.04) no longer ships Python 3.9; cover it on ubuntu-24.04.
+          - os: ubuntu-latest
+            python: "3.9"
           - os: windows-latest
             python: "3.9"
           - os: macos-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-24.04
             python: "3.9"
     steps:
       - uses: actions/checkout@v6
