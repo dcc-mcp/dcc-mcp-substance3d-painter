@@ -113,7 +113,7 @@ def _patch_verify_prerequisites(
     )
 
 
-def test_uses_released_core_02015_contract_and_official_schema() -> None:
+def test_uses_released_core_0222_contract_and_official_schema() -> None:
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8").replace(" ", "")
     runbook = (root / "install.md").read_text(encoding="utf-8")
