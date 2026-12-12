@@ -1,8 +1,13 @@
-# Install DCC-MCP for Substance 3D Painter
+# Install DCC Buddy for Substance 3D Painter
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dcc-buddy-substance3d-painter-icon-dark.svg">
+  <img align="right" src="docs/assets/dcc-buddy-substance3d-painter-icon.svg" width="32" height="32" alt="">
+</picture>
 
 This adapter installs a small startup loader into Painter's user resource
 profile. The loader adds one exact wheel environment to Python's module search
-path and starts the embedded DCC-MCP server on Painter's main thread.
+path and starts the embedded DCC Buddy server on Painter's main thread.
 
 ## Requirements
 

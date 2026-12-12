@@ -1,18 +1,21 @@
-# dcc-mcp-substance3d-painter
+# DCC Buddy for Substance 3D Painter
 
 <p align="center">
-  <img src="docs/assets/dcc-mcp-substance3d-painter.svg" alt="DCC-MCP · SUBSTANCE3D-PAINTER" width="600">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dcc-buddy-substance3d-painter-dark.svg">
+    <img src="docs/assets/dcc-mcp-substance3d-painter.svg" alt="DCC Buddy for Substance 3D Painter" width="600">
+  </picture>
 </p>
 
 <!-- dcc-mcp-coverage-pointer:start -->
 <!-- Generated from dcc-mcp-catalog.yml by scripts/generate_adapter_pointer.py in dcc-mcp/dcc-mcp-core. Do not edit by hand. -->
-## Part of the DCC-MCP host matrix
+## Part of the DCC Buddy host matrix
 
-**dcc-mcp-substance3d-painter** — Substance 3D Painter adapter for DCC-MCP.
+**dcc-mcp-substance3d-painter** — Substance 3D Painter adapter for DCC Buddy.
 
-It is one of **49 host adapters** in the DCC-MCP catalog. Every adapter speaks the same
-MCP protocol and builds on the same core runtime contract; each one exposes the tools
-its own host needs on top of that.
+It is one of **49 host adapters** in the DCC Buddy catalog. Every adapter speaks the
+same MCP protocol and builds on the same core runtime contract; each one exposes the
+tools its own host needs on top of that.
 
 - [All host adapters and install metadata](https://dcc-mcp.github.io/ecosystem)
 - [Host matrix on the core README](https://github.com/dcc-mcp/dcc-mcp-core#readme)
@@ -70,7 +73,7 @@ Substance 3D Painter adapter for the DCC Model Context Protocol (MCP).
 
 It embeds a Streamable HTTP MCP server in Painter and routes host API calls
 through Painter's Qt main thread. Painter uses an OS-assigned port by default
-and advertises the endpoint through DCC-MCP discovery.
+and advertises the endpoint through DCC Buddy discovery.
 
 ## Install and load
 
