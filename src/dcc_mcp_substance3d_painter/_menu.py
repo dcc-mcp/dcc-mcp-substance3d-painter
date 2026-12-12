@@ -1,19 +1,20 @@
-"""Unified DCC MCP menu for Substance 3D Painter.
+"""Unified DCC Buddy menu for Substance 3D Painter.
 
-Adds a "DCC MCP" menu to the Substance Painter menu bar with:
+Adds a "DCC Buddy" menu to the Substance Painter menu bar with:
 - Copy Instance ID — copies the DCC instance UUID to the system clipboard
 - Server Info — shows MCP URL, gateway URL, and server status
-- About DCC MCP — adapter version and project info
+- About DCC Buddy — adapter version and project info
 """
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import List
 
 logger = logging.getLogger(__name__)
 
-_MENU_NAME = "DCC MCP"
+_MENU_NAME = "DCC Buddy"
 _widgets: List[object] = []
 
 
@@ -140,26 +141,26 @@ def _show_server_info() -> None:
         info = "MCP server is not running."
 
     if QtWidgets is not None:
-        QtWidgets.QMessageBox.information(None, "DCC MCP — Server Info", info)
+        QtWidgets.QMessageBox.information(None, "DCC Buddy — Server Info", info)
     else:
         logger.info("Server info: %s", info)
 
 
 def _show_about() -> None:
-    """Show the About DCC MCP dialog."""
+    """Show the About DCC Buddy dialog."""
     QtWidgets = _get_pyside_module()
     from dcc_mcp_substance3d_painter.__version__ import __version__
 
     about = (
-        f"DCC MCP — Substance 3D Painter Adapter\n"
+        f"DCC Buddy — Substance 3D Painter Adapter\n"
         f"Version: {__version__}\n\n"
         f"Model Context Protocol adapter for Substance 3D Painter.\n"
-        f"Part of the DCC-MCP ecosystem.\n\n"
+        f"Part of the DCC Buddy ecosystem.\n\n"
         f"https://github.com/dcc-mcp/dcc-mcp-substance3d-painter"
     )
 
     if QtWidgets is not None:
-        QtWidgets.QMessageBox.about(None, "About DCC MCP", about)
+        QtWidgets.QMessageBox.about(None, "About DCC Buddy", about)
     else:
         logger.info("About: %s", about)
 
@@ -170,7 +171,7 @@ def _show_about() -> None:
 
 
 def add_menu() -> None:
-    """Add the unified DCC MCP menu to Substance Painter's menu bar.
+    """Add the unified DCC Buddy menu to Substance Painter's menu bar.
 
     Safe to call multiple times — subsequent calls are no-ops when the
     menu is already present.
@@ -221,18 +222,28 @@ def add_menu() -> None:
 
     menu.addSeparator()
 
-    # About DCC MCP
-    about_action = QAction("About DCC MCP", menu)
+    # About DCC Buddy
+    about_action = QAction("About DCC Buddy", menu)
+    # Match the running host's binding (Qt5 exposes QAction in QtWidgets).
+    try:
+        if hasattr(QtWidgets, "QAction"):
+            from PySide2.QtGui import QIcon
+        else:
+            from PySide6.QtGui import QIcon
+    except ImportError:
+        pass
+    else:
+        about_action.setIcon(QIcon(str(Path(__file__).with_name("dcc-buddy-painter.png"))))
     about_action.triggered.connect(_show_about)
     menu.addAction(about_action)
 
     menu_bar.addMenu(menu)
     _widgets.append(menu)
-    logger.info("DCC MCP menu added to Substance Painter menu bar")
+    logger.info("DCC Buddy menu added to Substance Painter menu bar")
 
 
 def remove_menu() -> None:
-    """Remove the DCC MCP menu from Substance Painter's menu bar.
+    """Remove the DCC Buddy menu from Substance Painter's menu bar.
 
     Idempotent — safe to call even when the menu was never created.
     """
