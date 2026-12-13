@@ -361,6 +361,46 @@ def test_external_rematerialization_falls_back_instead_of_false_rejecting(monkey
     assert executor._anchored_generation(path) is None
 
 
+def test_failed_validation_never_drops_the_anchor(monkeypatch, tmp_path):
+    """A rejected file must not destroy the write-time identity protection.
+
+    The sidecar identity is what distinguishes a legitimate re-materialization
+    from a swap.  If a bogus sidecar were enough to clear the anchor while
+    validation rejects the file, an attacker could then restore the real
+    sidecar and swap the script with identical bytes on a coarse-timestamp
+    filesystem, and the fallback would accept it.  Anchor reclamation must
+    happen only after a generation is fully validated.
+    """
+
+    _coerce_all_timestamps_to_seconds(monkeypatch)
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    sidecar = path.with_name(path.name + ".meta.json")
+    anchor = executor._anchored_generation(path)
+    assert anchor is not None
+
+    # Hold the original sidecar aside (rename preserves its inode), then put a
+    # bogus one at the real path.  Validation rejects the bad descriptor.
+    held = tmp_path / "held.meta.json"
+    os.rename(sidecar, held)
+    bogus = tmp_path / "bogus.meta.json"
+    bogus.write_bytes(b"{}")
+    os.rename(bogus, sidecar)
+    assert _rejection(descriptor.file_ref) == "file_ref_integrity_mismatch"
+
+    # The failed check must not have discarded the anchor.
+    assert executor._anchored_generation(path) == anchor
+
+    # Restore the original sidecar under its original inode and swap only the
+    # script with identical bytes.  The surviving anchor still rejects it.
+    os.remove(sidecar)
+    os.rename(held, sidecar)
+    replacement = tmp_path / "same-bytes.py"
+    replacement.write_bytes(path.read_bytes())
+    os.replace(replacement, path)
+    assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
 def test_executor_rejects_identity_drift_during_validation(monkeypatch, tmp_path):
     descriptor, _ = _materialized(monkeypatch, tmp_path)
     path = Path(descriptor.file_path)

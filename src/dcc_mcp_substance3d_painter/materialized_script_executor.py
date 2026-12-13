@@ -410,6 +410,13 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
 
     script_fd, script_stat = _open_regular_unique(path)
     metadata_fd = -1
+    # Defer anchor reclamation until every check below confirms the new
+    # generation is legitimate.  A failed validation must never destroy the
+    # write-time identity protection: an attacker could otherwise present a
+    # bogus sidecar (e.g. ``{}``), get the anchor dropped while validation
+    # rejects the file, then restore a valid sidecar and swap the script with
+    # identical bytes on a coarse-timestamp filesystem.
+    stale_anchor = False
     try:
         metadata_fd, metadata_stat = _open_regular_unique(metadata_path)
         if script_stat.st_size != expected_size or script_stat.st_size > MAX_MATERIALIZED_SCRIPT_BYTES:
@@ -433,12 +440,14 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
                 if _identity(script_stat) != anchored_script_identity:
                     _reject("file_ref_independent_replacement")
             else:
-                # Both files were replaced after our anchor was captured, i.e.
-                # a legitimate re-materialization at this path (typically by
-                # another process).  Drop the stale anchor and fall back to the
-                # timestamp check so the fresh, valid descriptor is not falsely
-                # rejected.
-                _forget_anchor(path)
+                # The sidecar identity changed.  This may be a legitimate
+                # re-materialization at this path (typically by another
+                # process); do not falsely reject it.  Mark the anchor for
+                # reclamation, but reclaim it only after the rest of this
+                # validation proves the new generation is sound.  Reclaiming
+                # here would let a bogus sidecar destroy the write-time
+                # identity protection even though validation then fails.
+                stale_anchor = True
                 if (
                     script_stat.st_mtime_ns > metadata_stat.st_mtime_ns
                     or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns
@@ -485,6 +494,11 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
     }
     if any(metadata.get(key) != value for key, value in expected_descriptor.items()):
         _reject("file_ref_integrity_mismatch")
+    # Every check above passed: the changed sidecar belongs to a legitimate new
+    # generation, not a failed tampering attempt.  Only now is it safe to let
+    # the stale anchor go; a rejected file leaves it intact.
+    if stale_anchor:
+        _forget_anchor(path)
     return path, body, digest[7:], script_stat
 
 
