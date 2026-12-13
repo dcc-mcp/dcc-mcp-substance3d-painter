@@ -257,6 +257,44 @@ def test_executor_rejects_independent_same_bytes_replacement(monkeypatch, tmp_pa
     assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
 
 
+def test_executor_rejects_independent_replacement_on_coarse_timestamp_filesystem(monkeypatch, tmp_path):
+    """A same-bytes replace is caught even when timestamps do not advance.
+
+    Simulates a filesystem with second-level timestamp granularity: every
+    timestamp field is truncated to whole seconds, so a rapid ``os.replace``
+    leaves ``st_mtime_ns`` / ``st_ctime_ns`` unchanged and the timestamp-only
+    check produces a false negative.  The materialization-time inode anchor
+    must still reject the swap.
+    """
+
+    class CoarseStat:
+        def __init__(self, raw):
+            self._raw = raw
+
+        def __getattr__(self, name):
+            value = getattr(self._raw, name)
+            if name in {"st_mtime_ns", "st_ctime_ns", "st_atime_ns"}:
+                return (value // 1_000_000_000) * 1_000_000_000
+            if name in {"st_mtime", "st_ctime", "st_atime"}:
+                return float(int(value))
+            return value
+
+    def coarse(raw):
+        return CoarseStat(raw)
+
+    original_fstat, original_stat, original_lstat = os.fstat, os.stat, os.lstat
+    monkeypatch.setattr(os, "fstat", lambda fd: coarse(original_fstat(fd)))
+    monkeypatch.setattr(os, "stat", lambda p, **kw: coarse(original_stat(p, **kw)))
+    monkeypatch.setattr(os, "lstat", lambda p, **kw: coarse(original_lstat(p, **kw)))
+
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    replacement = tmp_path / "coarse-replacement.py"
+    replacement.write_bytes(path.read_bytes())
+    os.replace(replacement, path)
+    assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
 def test_executor_rejects_identity_drift_during_validation(monkeypatch, tmp_path):
     descriptor, _ = _materialized(monkeypatch, tmp_path)
     path = Path(descriptor.file_path)

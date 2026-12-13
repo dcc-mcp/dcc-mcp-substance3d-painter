@@ -15,6 +15,7 @@ import os
 import re
 import stat
 import sys
+import threading
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -122,6 +123,79 @@ def _reject(code: str, *, source_entered: bool = False) -> None:
 
 def _identity(value: os.stat_result) -> tuple[int, int]:
     return int(value.st_dev), int(value.st_ino)
+
+
+# Identity anchors are captured when Core materializes a script and verified
+# on every executor validation.  A same-bytes ``os.replace`` creates a new
+# inode but can leave every timestamp unchanged on coarse filesystems, so the
+# inode recorded at write time is the only reliable signal that the file was
+# swapped afterwards.  Content and size are covered separately by the digest
+# and size checks, so the anchor is the device/inode identity alone.
+# The registry is process-local: a descriptor materialized by another process
+# has no anchor and falls back to the timestamp-based check below.
+_MATERIALIZATION_ANCHORS: dict[str, tuple[int, int]] = {}
+_ANCHOR_LOCK = threading.Lock()
+_MAX_MATERIALIZATION_ANCHORS = 1024
+
+
+def _anchor_materialized_script(path: Path) -> None:
+    """Record the identity of a freshly written materialized script."""
+
+    try:
+        if path.name.endswith(".meta.json"):
+            return
+        handle_stat = path.lstat()
+        if not stat.S_ISREG(handle_stat.st_mode):
+            return
+        key = str(path.absolute())
+        identity = _identity(handle_stat)
+        with _ANCHOR_LOCK:
+            if len(_MATERIALIZATION_ANCHORS) >= _MAX_MATERIALIZATION_ANCHORS:
+                _MATERIALIZATION_ANCHORS.clear()
+            _MATERIALIZATION_ANCHORS[key] = identity
+    except (OSError, ValueError, TypeError):
+        return
+
+
+def _anchored_identity(path: Path) -> tuple[int, int] | None:
+    """Return the recorded identity for ``path``, if the store saw it written."""
+
+    with _ANCHOR_LOCK:
+        return _MATERIALIZATION_ANCHORS.get(str(path.absolute()))
+
+
+def _install_materialization_anchor_hook() -> None:
+    """Observe Core's atomic materialization writes without modifying Core.
+
+    Core's ``materialize_script`` writes each file through the module-level
+    ``_atomic_write`` helper.  Wrapping that helper lets the executor capture
+    the script's identity at materialization time, which is the only point at
+    which a later same-bytes replacement can still be distinguished from the
+    trusted file on a coarse-timestamp filesystem.  This is deliberately a
+    best-effort observation: a failure to wrap changes nothing about the
+    timestamp fallback and never breaks materialization itself.
+    """
+
+    try:
+        import dcc_mcp_core.script_materialization as core_materialization
+    except ImportError:
+        return
+    original = getattr(core_materialization, "_atomic_write", None)
+    if original is None or getattr(original, "_dcc_mcp_anchor_hook", False):
+        return
+
+    def _anchored_atomic_write(path: Any, data: bytes) -> None:
+        original(path, data)
+        try:
+            _anchor_materialized_script(Path(path))
+        except BaseException:
+            pass
+
+    _anchored_atomic_write._dcc_mcp_anchor_hook = True  # type: ignore[attr-defined]
+    core_materialization._atomic_write = _anchored_atomic_write
+
+
+_install_materialization_anchor_hook()
 
 
 def _is_reparse(value: os.stat_result) -> bool:
@@ -307,7 +381,18 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
                 if script_stat.st_size > MAX_MATERIALIZED_SCRIPT_BYTES
                 else "file_ref_integrity_mismatch"
             )
-        if script_stat.st_mtime_ns > metadata_stat.st_mtime_ns or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns:
+        # A materialization-time anchor is authoritative: it was captured when
+        # Core wrote the script, before any caller could replace it.  Comparing
+        # its full identity (including the inode) detects a same-bytes
+        # ``os.replace`` even when the filesystem timestamps did not advance.
+        anchored = _anchored_identity(path)
+        if anchored is not None:
+            if _identity(script_stat) != anchored:
+                _reject("file_ref_independent_replacement")
+        elif script_stat.st_mtime_ns > metadata_stat.st_mtime_ns or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns:
+            # No anchor is available (for example the script was materialized
+            # by another process).  Fall back to the timestamp comparison,
+            # which still detects replacements on fine-grained filesystems.
             _reject("file_ref_independent_replacement")
         body = _read_snapshot(script_fd, expected_size)
         metadata_body = _read_snapshot(metadata_fd, metadata_stat.st_size)
