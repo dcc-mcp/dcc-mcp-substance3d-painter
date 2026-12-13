@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.6.4...v0.7.0) (2026-12-12)
+
+
+### Features
+
+* refresh DCC Buddy branding for Substance 3D Painter ([6807752](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/68077526a48d6b5c1466d684a4273e7fae8b83c1))
+* refresh DCC Buddy branding for Substance 3D Painter ([0ea2549](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/0ea2549df93d54a01239d46182fcf655bad2757b))
+
 ## [0.6.4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.6.3...v0.6.4) (2026-12-06)
 
 
