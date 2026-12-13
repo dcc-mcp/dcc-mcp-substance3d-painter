@@ -257,15 +257,8 @@ def test_executor_rejects_independent_same_bytes_replacement(monkeypatch, tmp_pa
     assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
 
 
-def test_executor_rejects_independent_replacement_on_coarse_timestamp_filesystem(monkeypatch, tmp_path):
-    """A same-bytes replace is caught even when timestamps do not advance.
-
-    Simulates a filesystem with second-level timestamp granularity: every
-    timestamp field is truncated to whole seconds, so a rapid ``os.replace``
-    leaves ``st_mtime_ns`` / ``st_ctime_ns`` unchanged and the timestamp-only
-    check produces a false negative.  The materialization-time inode anchor
-    must still reject the swap.
-    """
+def _coerce_all_timestamps_to_seconds(monkeypatch):
+    """Simulate a filesystem whose stat timestamps only have second precision."""
 
     class CoarseStat:
         def __init__(self, raw):
@@ -279,20 +272,98 @@ def test_executor_rejects_independent_replacement_on_coarse_timestamp_filesystem
                 return float(int(value))
             return value
 
-    def coarse(raw):
-        return CoarseStat(raw)
-
     original_fstat, original_stat, original_lstat = os.fstat, os.stat, os.lstat
-    monkeypatch.setattr(os, "fstat", lambda fd: coarse(original_fstat(fd)))
-    monkeypatch.setattr(os, "stat", lambda p, **kw: coarse(original_stat(p, **kw)))
-    monkeypatch.setattr(os, "lstat", lambda p, **kw: coarse(original_lstat(p, **kw)))
+    monkeypatch.setattr(os, "fstat", lambda fd: CoarseStat(original_fstat(fd)))
+    monkeypatch.setattr(os, "stat", lambda p, **kw: CoarseStat(original_stat(p, **kw)))
+    monkeypatch.setattr(os, "lstat", lambda p, **kw: CoarseStat(original_lstat(p, **kw)))
 
+
+def test_executor_rejects_independent_replacement_on_coarse_timestamp_filesystem(monkeypatch, tmp_path):
+    """A same-bytes replace is caught even when timestamps do not advance.
+
+    Simulates a filesystem with second-level timestamp granularity: every
+    timestamp field is truncated to whole seconds, so a rapid ``os.replace``
+    leaves ``st_mtime_ns`` / ``st_ctime_ns`` unchanged and the timestamp-only
+    check produces a false negative.  The materialization-time inode anchor
+    must still reject the swap.
+    """
+
+    _coerce_all_timestamps_to_seconds(monkeypatch)
     descriptor, _ = _materialized(monkeypatch, tmp_path)
     path = Path(descriptor.file_path)
     replacement = tmp_path / "coarse-replacement.py"
     replacement.write_bytes(path.read_bytes())
     os.replace(replacement, path)
     assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
+def _add_real_anchor(tmp_path, name):
+    """Register an anchor through the real hook without changing the env root."""
+
+    script = tmp_path / f"{name}.py"
+    sidecar = tmp_path / f"{name}.meta.json"
+    script.write_bytes(b"x")
+    sidecar.write_bytes(b"{}")
+    executor._anchor_materialized_script(sidecar)
+
+
+def test_anchor_survives_eviction_to_reject_coarse_timestamp_replacement(monkeypatch, tmp_path):
+    """Evicting the least-recently-used anchor never disables a live one.
+
+    After the registry reaches its cap, older anchors are evicted one at a
+    time.  The most recent anchor must still reject a same-bytes swap even
+    when timestamps do not advance; the whole registry must never be cleared.
+    """
+
+    _coerce_all_timestamps_to_seconds(monkeypatch)
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    key = str(path.absolute())
+    anchor = executor._anchored_generation(path)
+    assert anchor is not None
+
+    # Reset to a clean bounded state where the target anchor is most-recently
+    # used, then add one more real anchor to go past the cap.  Eviction must
+    # drop exactly one LRU (filler) entry, not the whole registry.
+    with executor._ANCHOR_LOCK:
+        executor._MATERIALIZATION_ANCHORS.clear()
+        for index in range(executor._MAX_MATERIALIZATION_ANCHORS - 1):
+            executor._MATERIALIZATION_ANCHORS[f"/other/{index}.py"] = ((-1, index), (-1, -index))
+        executor._MATERIALIZATION_ANCHORS[key] = anchor
+    _add_real_anchor(tmp_path, "past-cap")
+    assert len(executor._MATERIALIZATION_ANCHORS) == executor._MAX_MATERIALIZATION_ANCHORS
+    assert executor._anchored_generation(path) == anchor
+
+    replacement = tmp_path / "coarse-replacement.py"
+    replacement.write_bytes(path.read_bytes())
+    os.replace(replacement, path)
+    assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
+def test_external_rematerialization_falls_back_instead_of_false_rejecting(monkeypatch, tmp_path):
+    """A fresh generation at the same path must not be rejected as a swap.
+
+    Simulates another process re-materializing the descriptor: Core replaces
+    both the script and its sidecar with new inodes.  The stale anchor is
+    discarded and validation falls back to the timestamp check, accepting
+    the legitimate new generation.
+    """
+
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    sidecar = path.with_name(path.name + ".meta.json")
+    script_bytes, sidecar_bytes = path.read_bytes(), sidecar.read_bytes()
+    assert executor._anchored_generation(path) is not None
+
+    # Replace both files atomically, as Core's _atomic_write does on a fresh
+    # materialization of this path.
+    for target, payload in ((path, script_bytes), (sidecar, sidecar_bytes)):
+        staged = tmp_path / f"fresh-{target.name}"
+        staged.write_bytes(payload)
+        os.replace(staged, target)
+
+    assert execute_materialized_file_ref(descriptor.file_ref)["success"] is True
+    assert executor._anchored_generation(path) is None
 
 
 def test_executor_rejects_identity_drift_during_validation(monkeypatch, tmp_path):

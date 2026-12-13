@@ -16,6 +16,7 @@ import re
 import stat
 import sys
 import threading
+from collections import OrderedDict
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -128,40 +129,76 @@ def _identity(value: os.stat_result) -> tuple[int, int]:
 # Identity anchors are captured when Core materializes a script and verified
 # on every executor validation.  A same-bytes ``os.replace`` creates a new
 # inode but can leave every timestamp unchanged on coarse filesystems, so the
-# inode recorded at write time is the only reliable signal that the file was
-# swapped afterwards.  Content and size are covered separately by the digest
-# and size checks, so the anchor is the device/inode identity alone.
+# inode recorded at write time is the reliable signal that the file was
+# swapped afterwards.
+#
+# An anchor binds one materialization generation by the identities of BOTH the
+# script and its ``.meta.json`` sidecar.  Core writes the script first and the
+# sidecar second, so the sidecar write marks a completed generation.  If a
+# different process re-materializes the same path, Core replaces both files
+# and the sidecar identity changes; validation detects that and falls back to
+# the timestamp check instead of falsely rejecting a legitimate descriptor.
+# If only the script is swapped (the attack this defends against), the sidecar
+# identity still matches but the script identity does not, so the swap is
+# rejected even when filesystem timestamps did not advance.
+#
+# The registry is a bounded LRU.  Evicting only the least-recently-used entry
+# never discards every anchor at once, so an in-flight coarse-timestamp swap
+# cannot slip through the timestamp fallback when the cap is reached.
 # The registry is process-local: a descriptor materialized by another process
-# has no anchor and falls back to the timestamp-based check below.
-_MATERIALIZATION_ANCHORS: dict[str, tuple[int, int]] = {}
+# has no matching anchor and relies on the timestamp-based check below.
+#
+# (script identity, sidecar identity)
+_MaterializationAnchor = tuple[tuple[int, int], tuple[int, int]]
+_MATERIALIZATION_ANCHORS: OrderedDict[str, _MaterializationAnchor] = OrderedDict()
 _ANCHOR_LOCK = threading.Lock()
 _MAX_MATERIALIZATION_ANCHORS = 1024
 
 
 def _anchor_materialized_script(path: Path) -> None:
-    """Record the identity of a freshly written materialized script."""
+    """Record the script/sidecar identities of a freshly written generation.
+
+    Core writes the script body first and its ``.meta.json`` sidecar second,
+    so the sidecar write is the point at which both files on disk are the
+    trusted bytes of one generation.
+    """
 
     try:
-        if path.name.endswith(".meta.json"):
+        if not path.name.endswith(".meta.json"):
             return
-        handle_stat = path.lstat()
-        if not stat.S_ISREG(handle_stat.st_mode):
+        script_path = path.with_name(path.name[: -len(".meta.json")])
+        script_stat = script_path.lstat()
+        sidecar_stat = path.lstat()
+        if not stat.S_ISREG(script_stat.st_mode) or not stat.S_ISREG(sidecar_stat.st_mode):
             return
-        key = str(path.absolute())
-        identity = _identity(handle_stat)
+        key = str(script_path.absolute())
+        anchor: _MaterializationAnchor = (_identity(script_stat), _identity(sidecar_stat))
         with _ANCHOR_LOCK:
-            if len(_MATERIALIZATION_ANCHORS) >= _MAX_MATERIALIZATION_ANCHORS:
-                _MATERIALIZATION_ANCHORS.clear()
-            _MATERIALIZATION_ANCHORS[key] = identity
+            _MATERIALIZATION_ANCHORS[key] = anchor
+            _MATERIALIZATION_ANCHORS.move_to_end(key)
+            while len(_MATERIALIZATION_ANCHORS) > _MAX_MATERIALIZATION_ANCHORS:
+                _MATERIALIZATION_ANCHORS.popitem(last=False)
     except (OSError, ValueError, TypeError):
         return
 
 
-def _anchored_identity(path: Path) -> tuple[int, int] | None:
-    """Return the recorded identity for ``path``, if the store saw it written."""
+def _anchored_generation(path: Path) -> _MaterializationAnchor | None:
+    """Return the recorded generation for ``path``, if the store saw it written."""
 
+    key = str(path.absolute())
     with _ANCHOR_LOCK:
-        return _MATERIALIZATION_ANCHORS.get(str(path.absolute()))
+        anchor = _MATERIALIZATION_ANCHORS.get(key)
+        if anchor is not None:
+            _MATERIALIZATION_ANCHORS.move_to_end(key)
+        return anchor
+
+
+def _forget_anchor(path: Path) -> None:
+    """Drop an anchor whose generation no longer matches the file on disk."""
+
+    key = str(path.absolute())
+    with _ANCHOR_LOCK:
+        _MATERIALIZATION_ANCHORS.pop(key, None)
 
 
 def _install_materialization_anchor_hook() -> None:
@@ -381,21 +418,37 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
                 if script_stat.st_size > MAX_MATERIALIZED_SCRIPT_BYTES
                 else "file_ref_integrity_mismatch"
             )
-        # A materialization-time anchor is authoritative: it was captured when
-        # Core wrote the script, before any caller could replace it.  Comparing
-        # its full identity (including the inode) detects a same-bytes
-        # ``os.replace`` even when the filesystem timestamps did not advance.
-        anchored = _anchored_identity(path)
-        if anchored is not None:
-            if _identity(script_stat) != anchored:
-                _reject("file_ref_independent_replacement")
-        elif script_stat.st_mtime_ns > metadata_stat.st_mtime_ns or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns:
-            # No anchor is available (for example the script was materialized
-            # by another process).  Fall back to the timestamp comparison,
-            # which still detects replacements on fine-grained filesystems.
-            _reject("file_ref_independent_replacement")
         body = _read_snapshot(script_fd, expected_size)
         metadata_body = _read_snapshot(metadata_fd, metadata_stat.st_size)
+        # A materialization-time anchor is authoritative: it was captured when
+        # Core wrote the script and its sidecar, before any caller could touch
+        # either file.  The sidecar identity identifies the generation the
+        # anchor refers to.  When the current sidecar still matches, the script
+        # inode must be unchanged — that is the only signal that catches a
+        # same-bytes ``os.replace`` on a coarse-timestamp filesystem.
+        anchored = _anchored_generation(path)
+        if anchored is not None:
+            anchored_script_identity, anchored_sidecar_identity = anchored
+            if _identity(metadata_stat) == anchored_sidecar_identity:
+                if _identity(script_stat) != anchored_script_identity:
+                    _reject("file_ref_independent_replacement")
+            else:
+                # Both files were replaced after our anchor was captured, i.e.
+                # a legitimate re-materialization at this path (typically by
+                # another process).  Drop the stale anchor and fall back to the
+                # timestamp check so the fresh, valid descriptor is not falsely
+                # rejected.
+                _forget_anchor(path)
+                if (
+                    script_stat.st_mtime_ns > metadata_stat.st_mtime_ns
+                    or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns
+                ):
+                    _reject("file_ref_independent_replacement")
+        elif script_stat.st_mtime_ns > metadata_stat.st_mtime_ns or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns:
+            # No anchor is available (the script was materialized by another
+            # process).  Fall back to the timestamp comparison, which still
+            # detects replacements on fine-grained filesystems.
+            _reject("file_ref_independent_replacement")
         _recapture(path, script_stat)
         _recapture(metadata_path, metadata_stat)
     finally:
