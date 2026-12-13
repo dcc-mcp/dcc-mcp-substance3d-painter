@@ -257,6 +257,159 @@ def test_executor_rejects_independent_same_bytes_replacement(monkeypatch, tmp_pa
     assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
 
 
+def _coerce_all_timestamps_to_seconds(monkeypatch):
+    """Simulate a filesystem whose stat timestamps only have second precision."""
+
+    class CoarseStat:
+        def __init__(self, raw):
+            self._raw = raw
+
+        def __getattr__(self, name):
+            value = getattr(self._raw, name)
+            if name in {"st_mtime_ns", "st_ctime_ns", "st_atime_ns"}:
+                return (value // 1_000_000_000) * 1_000_000_000
+            if name in {"st_mtime", "st_ctime", "st_atime"}:
+                return float(int(value))
+            return value
+
+    original_fstat, original_stat, original_lstat = os.fstat, os.stat, os.lstat
+    monkeypatch.setattr(os, "fstat", lambda fd: CoarseStat(original_fstat(fd)))
+    monkeypatch.setattr(os, "stat", lambda p, **kw: CoarseStat(original_stat(p, **kw)))
+    monkeypatch.setattr(os, "lstat", lambda p, **kw: CoarseStat(original_lstat(p, **kw)))
+    # pathlib.Path.stat/lstat bind the os functions at import time on Python
+    # 3.9/3.10 (via _NormalAccessor), so patching os alone does not reach the
+    # executor's path.lstat() calls there: os.fstat returns coarse timestamps
+    # while path.lstat returns fine-grained ones, producing a spurious
+    # identity_drift before the check under test.  Patch the Path methods too
+    # so the simulation is consistent on every supported Python version.
+    original_path_stat, original_path_lstat = Path.stat, Path.lstat
+    monkeypatch.setattr(Path, "stat", lambda self, **kw: CoarseStat(original_path_stat(self, **kw)))
+    monkeypatch.setattr(Path, "lstat", lambda self: CoarseStat(original_path_lstat(self)))
+
+
+def test_executor_rejects_independent_replacement_on_coarse_timestamp_filesystem(monkeypatch, tmp_path):
+    """A same-bytes replace is caught even when timestamps do not advance.
+
+    Simulates a filesystem with second-level timestamp granularity: every
+    timestamp field is truncated to whole seconds, so a rapid ``os.replace``
+    leaves ``st_mtime_ns`` / ``st_ctime_ns`` unchanged and the timestamp-only
+    check produces a false negative.  The materialization-time inode anchor
+    must still reject the swap.
+    """
+
+    _coerce_all_timestamps_to_seconds(monkeypatch)
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    replacement = tmp_path / "coarse-replacement.py"
+    replacement.write_bytes(path.read_bytes())
+    os.replace(replacement, path)
+    assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
+def _add_real_anchor(tmp_path, name):
+    """Register an anchor through the real hook without changing the env root."""
+
+    script = tmp_path / f"{name}.py"
+    sidecar = tmp_path / f"{name}.meta.json"
+    script.write_bytes(b"x")
+    sidecar.write_bytes(b"{}")
+    executor._anchor_materialized_script(sidecar)
+
+
+def test_anchor_survives_many_other_materializations_to_reject_coarse_timestamp_replacement(monkeypatch, tmp_path):
+    """Adding many later anchors never drops an earlier live anchor.
+
+    An anchor cannot be re-derived after the fact.  Any eviction — LRU,
+    clear-all, or capacity-based — makes a still-live descriptor silently fall
+    back to the timestamp comparison, which misses a same-bytes swap on a
+    coarse-timestamp filesystem.  After thousands of later materializations the
+    original anchor must still reject the swap.
+    """
+
+    _coerce_all_timestamps_to_seconds(monkeypatch)
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    anchor = executor._anchored_generation(path)
+    assert anchor is not None
+
+    # Materialize many more scripts through the real hook.  None of these may
+    # evict the earlier anchor, regardless of how many generations are seen.
+    for index in range(2100):
+        _add_real_anchor(tmp_path, f"later-{index}")
+    assert executor._anchored_generation(path) == anchor
+
+    replacement = tmp_path / "coarse-replacement.py"
+    replacement.write_bytes(path.read_bytes())
+    os.replace(replacement, path)
+    assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
+def test_external_rematerialization_falls_back_instead_of_false_rejecting(monkeypatch, tmp_path):
+    """A fresh generation at the same path must not be rejected as a swap.
+
+    Simulates another process re-materializing the descriptor: Core replaces
+    both the script and its sidecar with new inodes.  The stale anchor is
+    discarded and validation falls back to the timestamp check, accepting
+    the legitimate new generation.
+    """
+
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    sidecar = path.with_name(path.name + ".meta.json")
+    script_bytes, sidecar_bytes = path.read_bytes(), sidecar.read_bytes()
+    assert executor._anchored_generation(path) is not None
+
+    # Replace both files atomically, as Core's _atomic_write does on a fresh
+    # materialization of this path.
+    for target, payload in ((path, script_bytes), (sidecar, sidecar_bytes)):
+        staged = tmp_path / f"fresh-{target.name}"
+        staged.write_bytes(payload)
+        os.replace(staged, target)
+
+    assert execute_materialized_file_ref(descriptor.file_ref)["success"] is True
+    assert executor._anchored_generation(path) is None
+
+
+def test_failed_validation_never_drops_the_anchor(monkeypatch, tmp_path):
+    """A rejected file must not destroy the write-time identity protection.
+
+    The sidecar identity is what distinguishes a legitimate re-materialization
+    from a swap.  If a bogus sidecar were enough to clear the anchor while
+    validation rejects the file, an attacker could then restore the real
+    sidecar and swap the script with identical bytes on a coarse-timestamp
+    filesystem, and the fallback would accept it.  Anchor reclamation must
+    happen only after a generation is fully validated.
+    """
+
+    _coerce_all_timestamps_to_seconds(monkeypatch)
+    descriptor, _ = _materialized(monkeypatch, tmp_path)
+    path = Path(descriptor.file_path)
+    sidecar = path.with_name(path.name + ".meta.json")
+    anchor = executor._anchored_generation(path)
+    assert anchor is not None
+
+    # Hold the original sidecar aside (rename preserves its inode), then put a
+    # bogus one at the real path.  Validation rejects the bad descriptor.
+    held = tmp_path / "held.meta.json"
+    os.rename(sidecar, held)
+    bogus = tmp_path / "bogus.meta.json"
+    bogus.write_bytes(b"{}")
+    os.rename(bogus, sidecar)
+    assert _rejection(descriptor.file_ref) == "file_ref_integrity_mismatch"
+
+    # The failed check must not have discarded the anchor.
+    assert executor._anchored_generation(path) == anchor
+
+    # Restore the original sidecar under its original inode and swap only the
+    # script with identical bytes.  The surviving anchor still rejects it.
+    os.remove(sidecar)
+    os.rename(held, sidecar)
+    replacement = tmp_path / "same-bytes.py"
+    replacement.write_bytes(path.read_bytes())
+    os.replace(replacement, path)
+    assert _rejection(descriptor.file_ref) == "file_ref_independent_replacement"
+
+
 def test_executor_rejects_identity_drift_during_validation(monkeypatch, tmp_path):
     descriptor, _ = _materialized(monkeypatch, tmp_path)
     path = Path(descriptor.file_path)

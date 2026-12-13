@@ -15,6 +15,7 @@ import os
 import re
 import stat
 import sys
+import threading
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -122,6 +123,116 @@ def _reject(code: str, *, source_entered: bool = False) -> None:
 
 def _identity(value: os.stat_result) -> tuple[int, int]:
     return int(value.st_dev), int(value.st_ino)
+
+
+# Identity anchors are captured when Core materializes a script and verified
+# on every executor validation.  A same-bytes ``os.replace`` creates a new
+# inode but can leave every timestamp unchanged on coarse filesystems, so the
+# inode recorded at write time is the reliable signal that the file was
+# swapped afterwards.
+#
+# An anchor binds one materialization generation by the identities of BOTH the
+# script and its ``.meta.json`` sidecar.  Core writes the script first and the
+# sidecar second, so the sidecar write marks a completed generation.  If a
+# different process re-materializes the same path, Core replaces both files
+# and the sidecar identity changes; validation detects that and falls back to
+# the timestamp check instead of falsely rejecting a legitimate descriptor.
+# If only the script is swapped (the attack this defends against), the sidecar
+# identity still matches but the script identity does not, so the swap is
+# rejected even when filesystem timestamps did not advance.
+#
+# An anchor is a per-process observation and cannot be re-derived after the
+# fact.  Dropping one — for any reason, including a bounded-capacity eviction —
+# makes a live descriptor silently fall back to the timestamp comparison, which
+# misses a same-bytes swap on a coarse-timestamp filesystem.  Eviction would
+# therefore reintroduce the exact bypass this anchor exists to close.  The
+# registry instead keeps every observed generation for the life of the process
+# and reclaims only anchors that are provably stale: validation drops an anchor
+# when a different generation (a new sidecar) is seen at that path, and a new
+# materialization replaces the old anchor at its path.  Anchors retained for a
+# path that has since been deleted are inert (opening the file fails), so the
+# registry stays bounded by the number of distinct paths observed in a process.
+# A descriptor materialized by another process has no matching anchor and
+# relies on the timestamp-based check below.
+#
+# (script identity, sidecar identity)
+_MaterializationAnchor = tuple[tuple[int, int], tuple[int, int]]
+_MATERIALIZATION_ANCHORS: dict[str, _MaterializationAnchor] = {}
+_ANCHOR_LOCK = threading.Lock()
+
+
+def _anchor_materialized_script(path: Path) -> None:
+    """Record the script/sidecar identities of a freshly written generation.
+
+    Core writes the script body first and its ``.meta.json`` sidecar second,
+    so the sidecar write is the point at which both files on disk are the
+    trusted bytes of one generation.
+    """
+
+    try:
+        if not path.name.endswith(".meta.json"):
+            return
+        script_path = path.with_name(path.name[: -len(".meta.json")])
+        script_stat = script_path.lstat()
+        sidecar_stat = path.lstat()
+        if not stat.S_ISREG(script_stat.st_mode) or not stat.S_ISREG(sidecar_stat.st_mode):
+            return
+        key = str(script_path.absolute())
+        anchor: _MaterializationAnchor = (_identity(script_stat), _identity(sidecar_stat))
+        with _ANCHOR_LOCK:
+            _MATERIALIZATION_ANCHORS[key] = anchor
+    except (OSError, ValueError, TypeError):
+        return
+
+
+def _anchored_generation(path: Path) -> _MaterializationAnchor | None:
+    """Return the recorded generation for ``path``, if the store saw it written."""
+
+    key = str(path.absolute())
+    with _ANCHOR_LOCK:
+        return _MATERIALIZATION_ANCHORS.get(key)
+
+
+def _forget_anchor(path: Path) -> None:
+    """Drop an anchor whose generation no longer matches the file on disk."""
+
+    key = str(path.absolute())
+    with _ANCHOR_LOCK:
+        _MATERIALIZATION_ANCHORS.pop(key, None)
+
+
+def _install_materialization_anchor_hook() -> None:
+    """Observe Core's atomic materialization writes without modifying Core.
+
+    Core's ``materialize_script`` writes each file through the module-level
+    ``_atomic_write`` helper.  Wrapping that helper lets the executor capture
+    the script's identity at materialization time, which is the only point at
+    which a later same-bytes replacement can still be distinguished from the
+    trusted file on a coarse-timestamp filesystem.  This is deliberately a
+    best-effort observation: a failure to wrap changes nothing about the
+    timestamp fallback and never breaks materialization itself.
+    """
+
+    try:
+        import dcc_mcp_core.script_materialization as core_materialization
+    except ImportError:
+        return
+    original = getattr(core_materialization, "_atomic_write", None)
+    if original is None or getattr(original, "_dcc_mcp_anchor_hook", False):
+        return
+
+    def _anchored_atomic_write(path: Any, data: bytes) -> None:
+        original(path, data)
+        try:
+            _anchor_materialized_script(Path(path))
+        except BaseException:
+            pass
+
+    _anchored_atomic_write._dcc_mcp_anchor_hook = True  # type: ignore[attr-defined]
+    core_materialization._atomic_write = _anchored_atomic_write
+
+
+_install_materialization_anchor_hook()
 
 
 def _is_reparse(value: os.stat_result) -> bool:
@@ -299,6 +410,13 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
 
     script_fd, script_stat = _open_regular_unique(path)
     metadata_fd = -1
+    # Defer anchor reclamation until every check below confirms the new
+    # generation is legitimate.  A failed validation must never destroy the
+    # write-time identity protection: an attacker could otherwise present a
+    # bogus sidecar (e.g. ``{}``), get the anchor dropped while validation
+    # rejects the file, then restore a valid sidecar and swap the script with
+    # identical bytes on a coarse-timestamp filesystem.
+    stale_anchor = False
     try:
         metadata_fd, metadata_stat = _open_regular_unique(metadata_path)
         if script_stat.st_size != expected_size or script_stat.st_size > MAX_MATERIALIZED_SCRIPT_BYTES:
@@ -307,10 +425,39 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
                 if script_stat.st_size > MAX_MATERIALIZED_SCRIPT_BYTES
                 else "file_ref_integrity_mismatch"
             )
-        if script_stat.st_mtime_ns > metadata_stat.st_mtime_ns or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns:
-            _reject("file_ref_independent_replacement")
         body = _read_snapshot(script_fd, expected_size)
         metadata_body = _read_snapshot(metadata_fd, metadata_stat.st_size)
+        # A materialization-time anchor is authoritative: it was captured when
+        # Core wrote the script and its sidecar, before any caller could touch
+        # either file.  The sidecar identity identifies the generation the
+        # anchor refers to.  When the current sidecar still matches, the script
+        # inode must be unchanged — that is the only signal that catches a
+        # same-bytes ``os.replace`` on a coarse-timestamp filesystem.
+        anchored = _anchored_generation(path)
+        if anchored is not None:
+            anchored_script_identity, anchored_sidecar_identity = anchored
+            if _identity(metadata_stat) == anchored_sidecar_identity:
+                if _identity(script_stat) != anchored_script_identity:
+                    _reject("file_ref_independent_replacement")
+            else:
+                # The sidecar identity changed.  This may be a legitimate
+                # re-materialization at this path (typically by another
+                # process); do not falsely reject it.  Mark the anchor for
+                # reclamation, but reclaim it only after the rest of this
+                # validation proves the new generation is sound.  Reclaiming
+                # here would let a bogus sidecar destroy the write-time
+                # identity protection even though validation then fails.
+                stale_anchor = True
+                if (
+                    script_stat.st_mtime_ns > metadata_stat.st_mtime_ns
+                    or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns
+                ):
+                    _reject("file_ref_independent_replacement")
+        elif script_stat.st_mtime_ns > metadata_stat.st_mtime_ns or script_stat.st_ctime_ns > metadata_stat.st_mtime_ns:
+            # No anchor is available (the script was materialized by another
+            # process).  Fall back to the timestamp comparison, which still
+            # detects replacements on fine-grained filesystems.
+            _reject("file_ref_independent_replacement")
         _recapture(path, script_stat)
         _recapture(metadata_path, metadata_stat)
     finally:
@@ -347,6 +494,11 @@ def _validate_contract(file_ref: Mapping[str, Any]) -> tuple[Path, bytes, str, o
     }
     if any(metadata.get(key) != value for key, value in expected_descriptor.items()):
         _reject("file_ref_integrity_mismatch")
+    # Every check above passed: the changed sidecar belongs to a legitimate new
+    # generation, not a failed tampering attempt.  Only now is it safe to let
+    # the stale anchor go; a rejected file leaves it intact.
+    if stale_anchor:
+        _forget_anchor(path)
     return path, body, digest[7:], script_stat
 
 
