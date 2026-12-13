@@ -276,6 +276,15 @@ def _coerce_all_timestamps_to_seconds(monkeypatch):
     monkeypatch.setattr(os, "fstat", lambda fd: CoarseStat(original_fstat(fd)))
     monkeypatch.setattr(os, "stat", lambda p, **kw: CoarseStat(original_stat(p, **kw)))
     monkeypatch.setattr(os, "lstat", lambda p, **kw: CoarseStat(original_lstat(p, **kw)))
+    # pathlib.Path.stat/lstat bind the os functions at import time on Python
+    # 3.9/3.10 (via _NormalAccessor), so patching os alone does not reach the
+    # executor's path.lstat() calls there: os.fstat returns coarse timestamps
+    # while path.lstat returns fine-grained ones, producing a spurious
+    # identity_drift before the check under test.  Patch the Path methods too
+    # so the simulation is consistent on every supported Python version.
+    original_path_stat, original_path_lstat = Path.stat, Path.lstat
+    monkeypatch.setattr(Path, "stat", lambda self, **kw: CoarseStat(original_path_stat(self, **kw)))
+    monkeypatch.setattr(Path, "lstat", lambda self: CoarseStat(original_path_lstat(self)))
 
 
 def test_executor_rejects_independent_replacement_on_coarse_timestamp_filesystem(monkeypatch, tmp_path):
