@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.1](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.7.0...v0.7.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* anchor materialized script identity to detect same-bytes replacement ([3bbe8aa](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/3bbe8aa602b6343cad0a85f8bdba965538232813))
+* anchor materialized script identity to detect same-bytes replacement ([8edc81b](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/8edc81b28d0af0fb245c79e56debebd4d2bc3c2b))
+* bind materialization anchors to a full generation ([319ae29](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/319ae29563d90bcbec299ea553285b92b23ee153))
+* keep materialization anchors for the process lifetime ([cad6598](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/cad659889687ce9768c53b2c746412e7668274b3))
+* keep materialization anchors on failed validation ([8e45238](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/8e45238e28f2268024f2d5c250d25f42d294db8c))
+
 ## [0.7.0](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.6.4...v0.7.0) (2026-12-12)
 
 
