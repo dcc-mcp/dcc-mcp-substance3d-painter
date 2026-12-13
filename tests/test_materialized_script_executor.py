@@ -307,31 +307,26 @@ def _add_real_anchor(tmp_path, name):
     executor._anchor_materialized_script(sidecar)
 
 
-def test_anchor_survives_eviction_to_reject_coarse_timestamp_replacement(monkeypatch, tmp_path):
-    """Evicting the least-recently-used anchor never disables a live one.
+def test_anchor_survives_many_other_materializations_to_reject_coarse_timestamp_replacement(monkeypatch, tmp_path):
+    """Adding many later anchors never drops an earlier live anchor.
 
-    After the registry reaches its cap, older anchors are evicted one at a
-    time.  The most recent anchor must still reject a same-bytes swap even
-    when timestamps do not advance; the whole registry must never be cleared.
+    An anchor cannot be re-derived after the fact.  Any eviction — LRU,
+    clear-all, or capacity-based — makes a still-live descriptor silently fall
+    back to the timestamp comparison, which misses a same-bytes swap on a
+    coarse-timestamp filesystem.  After thousands of later materializations the
+    original anchor must still reject the swap.
     """
 
     _coerce_all_timestamps_to_seconds(monkeypatch)
     descriptor, _ = _materialized(monkeypatch, tmp_path)
     path = Path(descriptor.file_path)
-    key = str(path.absolute())
     anchor = executor._anchored_generation(path)
     assert anchor is not None
 
-    # Reset to a clean bounded state where the target anchor is most-recently
-    # used, then add one more real anchor to go past the cap.  Eviction must
-    # drop exactly one LRU (filler) entry, not the whole registry.
-    with executor._ANCHOR_LOCK:
-        executor._MATERIALIZATION_ANCHORS.clear()
-        for index in range(executor._MAX_MATERIALIZATION_ANCHORS - 1):
-            executor._MATERIALIZATION_ANCHORS[f"/other/{index}.py"] = ((-1, index), (-1, -index))
-        executor._MATERIALIZATION_ANCHORS[key] = anchor
-    _add_real_anchor(tmp_path, "past-cap")
-    assert len(executor._MATERIALIZATION_ANCHORS) == executor._MAX_MATERIALIZATION_ANCHORS
+    # Materialize many more scripts through the real hook.  None of these may
+    # evict the earlier anchor, regardless of how many generations are seen.
+    for index in range(2100):
+        _add_real_anchor(tmp_path, f"later-{index}")
     assert executor._anchored_generation(path) == anchor
 
     replacement = tmp_path / "coarse-replacement.py"

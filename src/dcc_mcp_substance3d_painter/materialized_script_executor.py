@@ -16,7 +16,6 @@ import re
 import stat
 import sys
 import threading
-from collections import OrderedDict
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -142,17 +141,24 @@ def _identity(value: os.stat_result) -> tuple[int, int]:
 # identity still matches but the script identity does not, so the swap is
 # rejected even when filesystem timestamps did not advance.
 #
-# The registry is a bounded LRU.  Evicting only the least-recently-used entry
-# never discards every anchor at once, so an in-flight coarse-timestamp swap
-# cannot slip through the timestamp fallback when the cap is reached.
-# The registry is process-local: a descriptor materialized by another process
-# has no matching anchor and relies on the timestamp-based check below.
+# An anchor is a per-process observation and cannot be re-derived after the
+# fact.  Dropping one — for any reason, including a bounded-capacity eviction —
+# makes a live descriptor silently fall back to the timestamp comparison, which
+# misses a same-bytes swap on a coarse-timestamp filesystem.  Eviction would
+# therefore reintroduce the exact bypass this anchor exists to close.  The
+# registry instead keeps every observed generation for the life of the process
+# and reclaims only anchors that are provably stale: validation drops an anchor
+# when a different generation (a new sidecar) is seen at that path, and a new
+# materialization replaces the old anchor at its path.  Anchors retained for a
+# path that has since been deleted are inert (opening the file fails), so the
+# registry stays bounded by the number of distinct paths observed in a process.
+# A descriptor materialized by another process has no matching anchor and
+# relies on the timestamp-based check below.
 #
 # (script identity, sidecar identity)
 _MaterializationAnchor = tuple[tuple[int, int], tuple[int, int]]
-_MATERIALIZATION_ANCHORS: OrderedDict[str, _MaterializationAnchor] = OrderedDict()
+_MATERIALIZATION_ANCHORS: dict[str, _MaterializationAnchor] = {}
 _ANCHOR_LOCK = threading.Lock()
-_MAX_MATERIALIZATION_ANCHORS = 1024
 
 
 def _anchor_materialized_script(path: Path) -> None:
@@ -175,9 +181,6 @@ def _anchor_materialized_script(path: Path) -> None:
         anchor: _MaterializationAnchor = (_identity(script_stat), _identity(sidecar_stat))
         with _ANCHOR_LOCK:
             _MATERIALIZATION_ANCHORS[key] = anchor
-            _MATERIALIZATION_ANCHORS.move_to_end(key)
-            while len(_MATERIALIZATION_ANCHORS) > _MAX_MATERIALIZATION_ANCHORS:
-                _MATERIALIZATION_ANCHORS.popitem(last=False)
     except (OSError, ValueError, TypeError):
         return
 
@@ -187,10 +190,7 @@ def _anchored_generation(path: Path) -> _MaterializationAnchor | None:
 
     key = str(path.absolute())
     with _ANCHOR_LOCK:
-        anchor = _MATERIALIZATION_ANCHORS.get(key)
-        if anchor is not None:
-            _MATERIALIZATION_ANCHORS.move_to_end(key)
-        return anchor
+        return _MATERIALIZATION_ANCHORS.get(key)
 
 
 def _forget_anchor(path: Path) -> None:
