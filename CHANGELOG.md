@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.2](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.7.1...v0.7.2) (2026-12-18)
+
+
+### Documentation
+
+* align agent CLI guidance with official dccmcp workflow ([f4e1488](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/f4e148813b16437be573763c7b79f540ef808419))
+* align CLI guidance with official dccmcp workflow ([cca3260](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/cca3260fad26654ceab53ab860aca36353c1079e))
+
 ## [0.7.1](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.7.0...v0.7.1) (2026-12-13)
 
 
