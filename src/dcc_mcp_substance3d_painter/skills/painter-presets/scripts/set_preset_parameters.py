@@ -11,9 +11,9 @@ from dcc_mcp_substance3d_painter.preset_parameters import (
     find_preset_node,
     read_parameter,
     read_parameter_snapshot,
-    serialize_parameter_value,
     resolve_channel_types,
     resolve_preset_access,
+    serialize_parameter_value,
     validate_parameter_bindings,
     values_equal,
     write_parameter,
@@ -86,9 +86,7 @@ def main(
                     "HOST_PARAMETER_UNKNOWN",
                     node=node_summary(parameter_node),
                     unknown=unknown,
-                    observed={
-                        name: serialize_parameter_value(snapshot.values.get(name)) for name in bindings
-                    },
+                    observed={name: serialize_parameter_value(snapshot.values.get(name)) for name in bindings},
                     prompt="One or more parameter names are not exposed by this preset; call painter_presets__inspect_preset_parameters to list the valid names.",
                 )
 

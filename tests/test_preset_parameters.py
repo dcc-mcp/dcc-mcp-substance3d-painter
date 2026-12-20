@@ -316,6 +316,7 @@ def test_values_equal_huge_int_does_not_raise():
     # P3-CR2: float() on a huge int must not escape as OverflowError.
     assert pp.values_equal(10**400, 10**400) is True
     assert pp.values_equal(10**400, 1) is False
+    assert pp.values_equal(10**400, 1.0) is False
 
 
 def test_values_equal_keeps_large_integers_exact():

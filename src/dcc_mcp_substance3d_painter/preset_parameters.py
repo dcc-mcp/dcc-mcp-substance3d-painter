@@ -276,9 +276,7 @@ def read_parameter_snapshot(access: ParameterAccess) -> Optional[ParameterSnapsh
     if isinstance(raw, Mapping):
         items = list(islice(raw.items(), MAX_PARAMETERS + 1))
         return ParameterSnapshot(
-            values={
-                str(key)[:MAX_NAME_LENGTH]: value for key, value in items[:MAX_PARAMETERS]
-            },
+            values={str(key)[:MAX_NAME_LENGTH]: value for key, value in items[:MAX_PARAMETERS]},
             truncated=len(items) > MAX_PARAMETERS,
         )
     if isinstance(raw, (list, tuple)):
@@ -318,9 +316,9 @@ def read_all_parameters(access: ParameterAccess) -> Optional[dict[str, Any]]:
     """Return a name -> value map, or ``None`` when no lister is exposed."""
 
     snapshot = read_parameter_snapshot(access)
-    return None if snapshot is None else {
-        name: serialize_parameter_value(value) for name, value in snapshot.values.items()
-    }
+    if snapshot is None:
+        return None
+    return {name: serialize_parameter_value(value) for name, value in snapshot.values.items()}
 
 
 def read_parameter(access: ParameterAccess, name: str) -> Any:
@@ -507,7 +505,7 @@ def values_equal(expected: Any, actual: Any) -> bool:
         if isinstance(actual, int) and not isinstance(actual, bool):
             return expected == actual
         if isinstance(actual, float):
-            return math.isfinite(actual) and actual == float(expected)
+            return math.isfinite(actual) and actual == expected
         return False
     if isinstance(expected, float) and isinstance(actual, (int, float)) and not isinstance(actual, bool):
         if not math.isfinite(expected) or (isinstance(actual, float) and not math.isfinite(actual)):
