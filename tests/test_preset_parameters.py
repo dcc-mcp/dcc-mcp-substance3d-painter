@@ -318,6 +318,18 @@ def test_values_equal_huge_int_does_not_raise():
     assert pp.values_equal(10**400, 1) is False
 
 
+def test_values_equal_keeps_large_integers_exact():
+    assert pp.values_equal(1_000_000, 1_000_001) is False
+    assert pp.values_equal(1_000_000, 1_000_000) is True
+    assert pp.values_equal(1_000_000, 1_000_000.0) is True
+
+
+def test_values_equal_does_not_compare_serialized_prefixes():
+    assert pp.values_equal("x" * 256 + "a", "x" * 256 + "b") is False
+    assert pp.values_equal([1, 2, 3, 4, 5], [1, 2, 3, 4, 6]) is False
+    assert pp.values_equal(float("inf"), "inf") is False
+
+
 # ---------------------------------------------------------------------------
 # Capability probing (on a SourceSubstance, never on the node)
 # ---------------------------------------------------------------------------
@@ -419,6 +431,18 @@ def test_read_parameter_snapshot_truncation_flag(count, truncated):
     assert snapshot is not None
     assert snapshot.truncated is truncated
     assert len(snapshot.values) == min(count, pp.MAX_PARAMETERS)
+
+
+def test_unknown_descriptor_list_is_incomplete_snapshot():
+    class UnknownDescriptors:
+        def get_parameters(self):
+            return [object(), object()]
+
+    access = pp.resolve_parameter_access(UnknownDescriptors())
+    snapshot = pp.read_parameter_snapshot(access)
+    assert snapshot is not None
+    assert snapshot.values == {}
+    assert snapshot.truncated is True
 
 
 def test_read_all_parameters_lister_failure_is_empty():

@@ -9,7 +9,7 @@ description: >-
   adapter. Not for importing files, applying a preset, or exporting textures -
   use painter-project for those steps.
 license: MIT
-compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.20.15+"
+compatibility: "Substance 3D Painter Python API; dcc-mcp-core 0.22.2+"
 allowed-tools: Python
 metadata:
   dcc-mcp:

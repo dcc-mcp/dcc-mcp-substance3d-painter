@@ -247,7 +247,7 @@ def serialize_parameter_value(value: Any) -> Any:
 class ParameterSnapshot:
     """A bounded value-lister read plus whether it was cut off.
 
-    ``values`` is the name -> value map capped at ``MAX_PARAMETERS`` entries.
+    ``values`` is the name -> raw value map capped at ``MAX_PARAMETERS`` entries.
     ``truncated`` is ``True`` only when the lister returned MORE than
     ``MAX_PARAMETERS`` entries: one extra item is fetched to tell a genuinely
     incomplete result apart from a host that exposes exactly ``MAX_PARAMETERS``
@@ -277,13 +277,14 @@ def read_parameter_snapshot(access: ParameterAccess) -> Optional[ParameterSnapsh
         items = list(islice(raw.items(), MAX_PARAMETERS + 1))
         return ParameterSnapshot(
             values={
-                str(key)[:MAX_NAME_LENGTH]: serialize_parameter_value(value) for key, value in items[:MAX_PARAMETERS]
+                str(key)[:MAX_NAME_LENGTH]: value for key, value in items[:MAX_PARAMETERS]
             },
             truncated=len(items) > MAX_PARAMETERS,
         )
     if isinstance(raw, (list, tuple)):
         items = list(islice(raw, MAX_PARAMETERS + 1))
         result: dict[str, Any] = {}
+        invalid_item = False
         for item in items[:MAX_PARAMETERS]:
             if isinstance(item, str):
                 key = item[:MAX_NAME_LENGTH]
@@ -291,17 +292,25 @@ def read_parameter_snapshot(access: ParameterAccess) -> Optional[ParameterSnapsh
                 # read_parameter_snapshot, which would recurse on name-only lists.
                 if access.getter is not None:
                     try:
-                        result[key] = serialize_parameter_value(access.getter(item))
+                        result[key] = access.getter(item)
                     except _HOST_READ_ERRORS:
                         result[key] = None
                 else:
                     result[key] = None
             elif isinstance(item, Mapping) and "name" in item:
                 key = str(item["name"])[:MAX_NAME_LENGTH]
-                result[key] = serialize_parameter_value(item.get("value", item.get("default")))
+                result[key] = item.get("value", item.get("default"))
             elif isinstance(item, (list, tuple)) and len(item) == 2:
-                result[str(item[0])[:MAX_NAME_LENGTH]] = serialize_parameter_value(item[1])
-        return ParameterSnapshot(values=result, truncated=len(items) > MAX_PARAMETERS)
+                result[str(item[0])[:MAX_NAME_LENGTH]] = item[1]
+            else:
+                invalid_item = True
+        # An unrecognized non-empty descriptor list cannot prove the complete
+        # parameter name set. Treat it as incomplete so callers do not reject
+        # every requested write based on an empty, lossy snapshot.
+        return ParameterSnapshot(
+            values=result,
+            truncated=len(items) > MAX_PARAMETERS or (bool(items) and (invalid_item or not result)),
+        )
     return None
 
 
@@ -309,7 +318,9 @@ def read_all_parameters(access: ParameterAccess) -> Optional[dict[str, Any]]:
     """Return a name -> value map, or ``None`` when no lister is exposed."""
 
     snapshot = read_parameter_snapshot(access)
-    return None if snapshot is None else snapshot.values
+    return None if snapshot is None else {
+        name: serialize_parameter_value(value) for name, value in snapshot.values.items()
+    }
 
 
 def read_parameter(access: ParameterAccess, name: str) -> Any:
@@ -317,13 +328,13 @@ def read_parameter(access: ParameterAccess, name: str) -> Any:
 
     if access.getter is not None:
         try:
-            return serialize_parameter_value(access.getter(name))
+            return access.getter(name)
         except _HOST_READ_ERRORS:
             return MISSING
-    all_values = read_all_parameters(access)
-    if all_values is None:
+    snapshot = read_parameter_snapshot(access)
+    if snapshot is None:
         return MISSING
-    return all_values.get(name, MISSING)
+    return snapshot.values.get(name, MISSING)
 
 
 def _to_host_value(value: Any) -> Any:
@@ -465,28 +476,46 @@ def _compare_scalar(value: Any) -> Any:
     return int(value) if isinstance(value, bool) else value
 
 
+def _comparison_value(value: Any) -> Any:
+    """Normalize host colors and containers without lossy serialization."""
+
+    value = _compare_scalar(value)
+    if isinstance(value, (list, tuple)):
+        return [_comparison_value(item) for item in value]
+    color = _coerce_color(value)
+    return color if color is not None else value
+
+
 def values_equal(expected: Any, actual: Any) -> bool:
     """Compare a normalized value against a host readback value, tolerantly.
 
     Booleans written to the host come back as ``0`` / ``1`` integers, and color
-    parameters may come back as ``Color`` objects or tuples already normalized
-    to flat vectors by :func:`serialize_parameter_value`. Both sides are
-    normalized so a legitimate match is never reported as a mismatch.
+    parameters may come back as ``Color`` objects or tuples. Comparison keeps
+    strings, vectors, integers, and non-finite floats lossless; bounded
+    serialization is reserved for response payloads.
     """
 
     if actual is MISSING or actual is None:
         return False
-    expected = _compare_scalar(expected)
-    actual = _compare_scalar(actual)
+    expected = _comparison_value(expected)
+    actual = _comparison_value(actual)
     if isinstance(expected, (list, tuple)):
         if not isinstance(actual, (list, tuple)) or len(expected) != len(actual):
             return False
         return all(values_equal(left, right) for left, right in zip(expected, actual))
-    if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
-        try:
-            return math.isclose(float(expected), float(actual), rel_tol=1e-6, abs_tol=1e-9)
-        except (OverflowError, ValueError):
+    if isinstance(expected, int) and not isinstance(expected, bool):
+        if isinstance(actual, int) and not isinstance(actual, bool):
             return expected == actual
+        if isinstance(actual, float):
+            return math.isfinite(actual) and actual == float(expected)
+        return False
+    if isinstance(expected, float) and isinstance(actual, (int, float)) and not isinstance(actual, bool):
+        if not math.isfinite(expected) or (isinstance(actual, float) and not math.isfinite(actual)):
+            return expected == actual
+        try:
+            return math.isclose(expected, float(actual), rel_tol=1e-6, abs_tol=1e-9)
+        except (OverflowError, ValueError):
+            return False
     return expected == actual
 
 

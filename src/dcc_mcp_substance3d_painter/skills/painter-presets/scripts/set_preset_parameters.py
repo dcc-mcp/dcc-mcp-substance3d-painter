@@ -11,6 +11,7 @@ from dcc_mcp_substance3d_painter.preset_parameters import (
     find_preset_node,
     read_parameter,
     read_parameter_snapshot,
+    serialize_parameter_value,
     resolve_channel_types,
     resolve_preset_access,
     validate_parameter_bindings,
@@ -85,7 +86,9 @@ def main(
                     "HOST_PARAMETER_UNKNOWN",
                     node=node_summary(parameter_node),
                     unknown=unknown,
-                    observed={name: snapshot.values.get(name) for name in bindings},
+                    observed={
+                        name: serialize_parameter_value(snapshot.values.get(name)) for name in bindings
+                    },
                     prompt="One or more parameter names are not exposed by this preset; call painter_presets__inspect_preset_parameters to list the valid names.",
                 )
 
@@ -135,7 +138,7 @@ def main(
         unreadable = []
         for name, expected in bindings.items():
             actual = read_parameter(readback_access, name)
-            observed[name] = None if actual is MISSING else actual
+            observed[name] = None if actual is MISSING else serialize_parameter_value(actual)
             if actual is MISSING or actual is None:
                 unreadable.append(name)
             elif not values_equal(expected, actual):
