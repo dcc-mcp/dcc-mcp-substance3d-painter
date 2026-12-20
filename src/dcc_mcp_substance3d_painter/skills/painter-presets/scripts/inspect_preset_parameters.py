@@ -20,6 +20,8 @@ def main(
     stack: str | None = None,
     **_kwargs,
 ):
+    """Inspect one applied preset and return its exposed parameter values."""
+
     import substance_painter.layerstack as layerstack  # Lazy: Painter host only.
     import substance_painter.project as project
     import substance_painter.textureset as textureset

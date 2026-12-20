@@ -27,6 +27,8 @@ def main(
     stack: str | None = None,
     **_kwargs,
 ):
+    """Set validated preset parameters and classify host readback results."""
+
     import substance_painter.layerstack as layerstack  # Lazy: Painter host only.
     import substance_painter.project as project
     import substance_painter.textureset as textureset

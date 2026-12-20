@@ -93,6 +93,8 @@ class ParameterAccess:
     lister_has_values: bool = False
 
     def capabilities(self) -> dict[str, bool]:
+        """Describe the parameter operations supported by the resolved source."""
+
         can_enumerate = self.lister is not None
         can_read_values = self.getter is not None or (self.lister is not None and self.lister_has_values)
         return {
@@ -139,6 +141,8 @@ def resolve_parameter_access(source: Any, node: Any = None) -> ParameterAccess:
 
 
 def validate_parameter_name(name: Any) -> str:
+    """Validate and return one host parameter name."""
+
     if not isinstance(name, str):
         raise ParameterValidationError("parameter names must be strings")
     if not 1 <= len(name) <= MAX_NAME_LENGTH:
@@ -149,6 +153,8 @@ def validate_parameter_name(name: Any) -> str:
 
 
 def _validate_scalar(value: Any) -> Any:
+    """Validate one scalar accepted by the preset parameter contract."""
+
     if isinstance(value, bool):
         return value
     if isinstance(value, int):
@@ -404,6 +410,8 @@ def resolve_preset_access(
     """
 
     def matches(access: ParameterAccess) -> bool:
+        """Return whether an access object satisfies the requested capability."""
+
         capabilities = access.capabilities()
         if required_capability is not None:
             return bool(capabilities.get(required_capability, False))
@@ -426,13 +434,14 @@ def resolve_preset_access(
 def _candidate_nodes(node: Any):
     """Yield the node, its sub-layers, and all their content/mask effects."""
 
-    seen: set[int] = set()
+    seen: dict[int, Any] = {}
     for layer in _walk_layers(node):
         for candidate in (layer, *_node_effects(layer)):
             marker = id(candidate)
             if marker in seen:
                 continue
-            seen.add(marker)
+            # Keep wrappers alive so a later host wrapper cannot reuse this id.
+            seen[marker] = candidate
             yield candidate
 
 
@@ -524,14 +533,16 @@ def find_preset_node(layerstack: Any, stack: Any, node_uid: int) -> Any | None:
 def _walk_layers(node: Any):
     """Yield *node* then descend into group sub-layers, bounded by identity."""
 
-    seen: set[int] = set()
+    seen: dict[int, Any] = {}
     pending = [node]
     while pending:
         current = pending.pop(0)
         marker = id(current)
         if marker in seen:
             continue
-        seen.add(marker)
+        # Retain each wrapper for the traversal lifetime; id() alone is not
+        # stable if the host creates ephemeral wrapper objects.
+        seen[marker] = current
         yield current
         getter = getattr(current, "sub_layers", None)
         if not callable(getter):

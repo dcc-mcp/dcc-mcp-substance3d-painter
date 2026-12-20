@@ -13,6 +13,8 @@ _PRESET_USAGES = frozenset({"GENERATOR", "SMART_MATERIAL"})
 
 
 def _usage_names(resource, item) -> list[str]:
+    """Return normalized usage names for one Painter resource."""
+
     usages = []
     try:
         for value in item.usages():
@@ -24,6 +26,8 @@ def _usage_names(resource, item) -> list[str]:
 
 @skill_entry
 def main(query: str = "", limit: int = 25, **_kwargs):
+    """List generator and smart-material resources matching the query."""
+
     import substance_painter.resource as resource  # Lazy: Painter host only.
 
     resolved_limit = int(limit)
