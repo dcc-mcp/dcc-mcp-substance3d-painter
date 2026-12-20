@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.0](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.7.1...v0.8.0) (2026-12-20)
+
+
+### Features
+
+* **skills:** add painter-presets skill for parametric preset control ([12f7697](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/12f76975efa74969bfe8c2cc6ccb7cf98490a311))
+* **skills:** add painter-presets skill for parametric preset control ([2585a79](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/2585a7983fef8b8e210460c0ac5b059ec1311eb3))
+
+
+### Bug Fixes
+
+* **presets:** align inspect/set source and reject unknown parameter names ([de2eca1](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/de2eca12869a318ef2412ed702217e81b80e5a01))
+* **presets:** detect truncated parameter snapshots without length guessing ([b57a1fe](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/b57a1fe6f1a5a1dc51008e585b197016d7d53403))
+* **presets:** make parameter readback comparisons lossless ([2a47694](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/2a476947bedf39485d0abbafd4f4272e8498ae29))
+* **presets:** resolve parameters from SourceSubstance.get_source() ([49deba7](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/49deba74d2082a4d82d322c182c6202320ecedd1))
+* **presets:** satisfy lint and large integer readback ([ddaf9bc](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/ddaf9bcf96428fb308c47bc9d339a197d5212da5))
+* **presets:** stabilize traversal and document controls ([b8c5d71](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/b8c5d71b6491d86ea19482efdb845d9d6c80d619))
+* **presets:** validate preset parameter names before any write ([b916899](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/b9168999ab8442ef38f3040c2c4c133bf464babe))
+
+
+### Documentation
+
+* align agent CLI guidance with official dccmcp workflow ([f4e1488](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/f4e148813b16437be573763c7b79f540ef808419))
+* align CLI guidance with official dccmcp workflow ([cca3260](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/cca3260fad26654ceab53ab860aca36353c1079e))
+
 ## [0.7.1](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.7.0...v0.7.1) (2026-12-13)
 
 
