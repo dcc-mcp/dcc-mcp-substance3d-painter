@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import socket
+import sys
 import time
+import types
 from urllib.parse import urlparse
 
 import pytest
 from dcc_mcp_core.install_lifecycle import query_runtime_state
 
 import dcc_mcp_substance3d_painter.server as server
+from dcc_mcp_substance3d_painter.__version__ import __version__
 
 
 def _isolate_runtime(monkeypatch, tmp_path):
@@ -74,6 +77,31 @@ def test_start_server_resolves_ephemeral_env_and_explicit_ports(monkeypatch):
         server.start_server(object(), explicit_port)
 
     assert ports == [0, 9123, 0]
+
+
+def test_server_config_advertises_adapter_and_resolved_host_version(monkeypatch, tmp_path):
+    _isolate_runtime(monkeypatch, tmp_path)
+    monkeypatch.delenv("DCC_MCP_SUBSTANCE3D_PAINTER_VERSION", raising=False)
+    fake_painter = types.ModuleType("substance_painter")
+    fake_painter.version = "11.0.1"
+    monkeypatch.setitem(sys.modules, "substance_painter", fake_painter)
+
+    instance = server.SubstancePainterMcpServer(object(), 0)
+    assert instance._version_string() == "11.0.1"
+    assert instance._config.dcc_version == "11.0.1"
+    assert instance._config.adapter_version == __version__
+    assert instance._config.server_version == __version__
+
+
+def test_server_config_falls_back_when_host_version_is_unavailable(monkeypatch, tmp_path):
+    _isolate_runtime(monkeypatch, tmp_path)
+    monkeypatch.delenv("DCC_MCP_SUBSTANCE3D_PAINTER_VERSION", raising=False)
+    fake_painter = types.ModuleType("substance_painter")
+    monkeypatch.setitem(sys.modules, "substance_painter", fake_painter)
+
+    instance = server.SubstancePainterMcpServer(object(), 0)
+    assert instance._version_string() == "unknown"
+    assert instance._config.adapter_version == __version__
 
 
 def test_default_server_starts_when_legacy_port_is_occupied(monkeypatch, tmp_path):

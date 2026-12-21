@@ -1781,15 +1781,22 @@ def _identity_failure(reason: str) -> Tuple[Dict[str, Any], Sequence[Dict[str, A
 
 
 def _entry_pid(entry: Mapping[str, Any]) -> Optional[int]:
-    """Read the host PID from either the live registry field or legacy metadata."""
+    """Read the host PID from a raw or Core-normalized registry entry."""
     metadata = entry.get("metadata")
-    candidates = [entry.get("pid")]
+    candidates = [
+        entry.get("parent_pid"),
+        entry.get("pid"),
+    ]
     if isinstance(metadata, dict):
         candidates.append(metadata.get("dcc_pid"))
     for candidate in candidates:
-        try:
-            pid = int(candidate)
-        except (TypeError, ValueError):
+        if isinstance(candidate, bool):
+            continue
+        if isinstance(candidate, int):
+            pid = candidate
+        elif isinstance(candidate, str) and re.fullmatch(r"[0-9]+", candidate.strip()):
+            pid = int(candidate.strip())
+        else:
             continue
         if pid > 0:
             return pid
@@ -1797,14 +1804,18 @@ def _entry_pid(entry: Mapping[str, Any]) -> Optional[int]:
 
 
 def _entry_dcc_version(entry: Mapping[str, Any]) -> Optional[str]:
-    """Core's FileRegistry stores the host version as top-level ``version``."""
-    version = entry.get("version")
+    """Read the host version from a raw or Core-normalized registry entry."""
+    versions = entry.get("versions")
+    candidates = [entry.get("version"), entry.get("dcc_version")]
+    if isinstance(versions, dict):
+        candidates.append(versions.get("dcc"))
     metadata = entry.get("metadata")
-    if not isinstance(version, str) or not version.strip():
-        if not isinstance(metadata, dict):
-            return None
-        version = metadata.get("dcc_version")
-    return version if isinstance(version, str) and version.strip() else None
+    if isinstance(metadata, dict):
+        candidates.append(metadata.get("dcc_version"))
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
 
 
 def _runtime_entry_identity(entry: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -13,6 +14,8 @@ from dcc_mcp_substance3d_painter.__version__ import __version__
 
 DEFAULT_PORT = 0
 SERVER_NAME = "dcc-mcp-substance3d-painter"
+_HOST_VERSION_ENV = "DCC_MCP_SUBSTANCE3D_PAINTER_VERSION"
+_VERSION_PATTERN = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
 _SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 _server: Optional["SubstancePainterMcpServer"] = None
 
@@ -27,6 +30,7 @@ class SubstancePainterMcpServer(DccServerBase):
             port=port,
             server_name=SERVER_NAME,
             server_version=__version__,
+            adapter_version=__version__,
             execution_bridge=HostExecutionBridge(dispatcher=host_dispatcher),
             enable_file_logging=True,
             enable_telemetry=True,
@@ -49,12 +53,25 @@ class SubstancePainterMcpServer(DccServerBase):
             raise RuntimeError("Painter diagnostics skill could not be loaded")
 
     def _version_string(self) -> str:
+        override = os.environ.get(_HOST_VERSION_ENV, "").strip()
+        if _VERSION_PATTERN.fullmatch(override):
+            return override
         try:
             import substance_painter  # Lazy import: provided by Painter.
 
-            return str(getattr(substance_painter, "version", "Substance 3D Painter"))
+            host_version = str(getattr(substance_painter, "version", "") or "").strip()
+            if _VERSION_PATTERN.fullmatch(host_version):
+                return host_version
+            executable = str(getattr(substance_painter, "application", "") or "")
+            if executable:
+                executable_path = Path(executable)
+                name = executable_path.parent.name
+                match = re.search(r"Adobe Substance 3D Painter (\d+\.\d+\.\d+)", name)
+                if match and _VERSION_PATTERN.fullmatch(match.group(1)):
+                    return match.group(1)
         except Exception:
-            return "Substance 3D Painter"
+            pass
+        return super()._version_string()
 
 
 def start_server(host_dispatcher: object, port: Optional[int] = None) -> SubstancePainterMcpServer:
