@@ -55,6 +55,23 @@ def _identity_failure(
     )
 
 
+def _host_version(painter: Any) -> str:
+    """Read the Painter version through the documented application module API."""
+    try:
+        application = getattr(painter, "application", None)
+        version_info = getattr(application, "version_info", None)
+        if callable(version_info):
+            components = version_info()
+            if isinstance(components, (tuple, list)) and len(components) >= 3:
+                return ".".join(str(part) for part in components[:3])
+        version = getattr(application, "version", None)
+        if callable(version):
+            return str(version() or "").strip()
+    except Exception:
+        pass
+    return "unknown"
+
+
 @skill_entry
 def main(**_kwargs):
     import substance_painter  # Lazy import: provided only by Painter.
@@ -68,7 +85,7 @@ def main(**_kwargs):
         "Substance 3D Painter main-thread dispatch is ready.",
         host_dispatch_ready=True,
         host="substance3d_painter",
-        version=str(getattr(substance_painter, "version", "unknown")),
+        version=_host_version(substance_painter),
         host_pid=os.getpid(),
         host_executable=identity["executable"],
         process_start_identity=identity["start_identity"],

@@ -1780,21 +1780,58 @@ def _identity_failure(reason: str) -> Tuple[Dict[str, Any], Sequence[Dict[str, A
     )
 
 
+def _entry_pid(entry: Mapping[str, Any]) -> Optional[int]:
+    """Read the host PID from a raw or Core-normalized registry entry."""
+    metadata = entry.get("metadata")
+    candidates = [
+        entry.get("parent_pid"),
+        entry.get("pid"),
+    ]
+    if isinstance(metadata, dict):
+        candidates.append(metadata.get("dcc_pid"))
+    for candidate in candidates:
+        if isinstance(candidate, bool):
+            continue
+        if isinstance(candidate, int):
+            pid = candidate
+        elif isinstance(candidate, str) and re.fullmatch(r"[0-9]{1,18}", candidate.strip()):
+            pid = int(candidate.strip())
+        else:
+            continue
+        if pid > 0:
+            return pid
+    return None
+
+
+def _entry_dcc_version(entry: Mapping[str, Any]) -> Optional[str]:
+    """Read the host version from a raw or Core-normalized registry entry."""
+    versions = entry.get("versions")
+    candidates = [entry.get("version"), entry.get("dcc_version")]
+    if isinstance(versions, dict):
+        candidates.append(versions.get("dcc"))
+    metadata = entry.get("metadata")
+    if isinstance(metadata, dict):
+        candidates.append(metadata.get("dcc_version"))
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
 def _runtime_entry_identity(entry: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
     metadata = entry.get("metadata")
     if not isinstance(metadata, dict):
         return None
-    try:
-        pid = str(int(metadata.get("dcc_pid")))
-    except (TypeError, ValueError):
+    pid = _entry_pid(entry)
+    if pid is None:
         return None
     values = (
         entry.get("instance_id"),
         entry.get("mcp_url"),
         entry.get("dcc_type"),
         entry.get("adapter_version"),
-        pid,
-        metadata.get("dcc_version"),
+        str(pid),
+        _entry_dcc_version(entry),
     )
     if any(not isinstance(value, str) or not value.strip() for value in values):
         return None
@@ -1874,19 +1911,15 @@ def _verify(ctx: InstallContext, environ: Mapping[str, str]) -> Tuple[Dict[str, 
             _readiness_next_steps(ctx),
         )
     entry = entries[0]
-    metadata = entry.get("metadata")
-    if not isinstance(metadata, dict):
-        return _identity_failure("Painter runtime identity metadata is unavailable.")
-    try:
-        pid = int(metadata.get("dcc_pid"))
-    except (TypeError, ValueError):
+    pid = _entry_pid(entry)
+    if pid is None:
         return _identity_failure("Painter runtime PID is unavailable.")
     entry_identity = _runtime_entry_identity(entry)
     if (
         entry_identity is None
         or entry.get("adapter_version") != __version__
         or entry.get("dcc_type") != DCC_TYPE
-        or metadata.get("dcc_version") != ctx.host_version
+        or _entry_dcc_version(entry) != ctx.host_version
     ):
         return _identity_failure("Painter registry identity does not match this install.")
     before = _observe_process_identity(pid)

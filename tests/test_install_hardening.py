@@ -908,6 +908,64 @@ def test_verify_rejects_probe_plugin_origin_not_owned_by_receipt(
     assert verify["failure_stage"] == "readiness_identity"
 
 
+def test_verify_accepts_normalized_core_registry_entry_from_services_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _context(tmp_path)
+    _write_current_install(ctx)
+    probe = _runtime_probe_context(ctx)
+    probe["context"]["host_pid"] = os.getpid()
+    registry_dir = tmp_path / "registry"
+    registry_dir.mkdir()
+    raw_entry = {
+        "dcc_type": "substance3d_painter",
+        "host": "127.0.0.1",
+        "port": 18812,
+        "instance_id": "painter-123",
+        "adapter_version": _installer.__version__,
+        "pid": os.getpid(),
+        "version": "12.0.1",
+        "metadata": {"dcc_mcp_server_version": "0.22.6"},
+    }
+    services = registry_dir / "services.json"
+    services.write_text(json.dumps([raw_entry]), encoding="utf-8")
+
+    _patch_verify_prerequisites(monkeypatch, ctx, probe)
+    from dcc_mcp_core.deployment import query_runtime_state as core_query_runtime_state
+
+    monkeypatch.setattr(_installer, "query_runtime_state", core_query_runtime_state)
+    monkeypatch.setattr(_installer, "_endpoint_is_owned_by_process", lambda _url, _pid: True)
+    monkeypatch.setattr(
+        _installer,
+        "_observe_process_identity",
+        lambda _pid: {"pid": os.getpid(), "executable": str(ctx.host_path), "start_identity": "start-123"},
+    )
+    environ = {"DCC_MCP_REGISTRY_DIR": str(registry_dir)}
+
+    verify, _next_steps = _installer._verify(ctx, environ)
+    assert verify["directly_usable"] is True
+
+    services.write_text(json.dumps([{**raw_entry, "version": "11.0.1"}]), encoding="utf-8")
+    verify, _next_steps = _installer._verify(ctx, environ)
+    assert verify["directly_usable"] is False
+    assert verify["failure_stage"] == "readiness_identity"
+
+
+def test_entry_pid_rejects_excessively_long_digit_strings() -> None:
+    assert _installer._entry_pid({"metadata": {"dcc_pid": "1" * 4301}}) is None
+
+
+@pytest.mark.parametrize("bad_pid", [True, False, 12.5, "12.5", "abc", "0", -1, None])
+def test_entry_pid_rejects_non_integer_identities(bad_pid: object) -> None:
+    assert _installer._entry_pid({"parent_pid": bad_pid, "metadata": {"dcc_pid": bad_pid}}) is None
+    assert _installer._entry_pid({"parent_pid": bad_pid}) is None
+
+
+def test_entry_pid_accepts_strict_integer_and_digit_string() -> None:
+    assert _installer._entry_pid({"parent_pid": 123}) == 123
+    assert _installer._entry_pid({"parent_pid": "123"}) == 123
+
+
 def test_invalid_json_cli_arguments_return_schema_valid_json_without_raw_stderr(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
