@@ -908,6 +908,40 @@ def test_verify_rejects_probe_plugin_origin_not_owned_by_receipt(
     assert verify["failure_stage"] == "readiness_identity"
 
 
+def test_verify_accepts_live_registry_fields_and_rejects_host_version_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _context(tmp_path)
+    _write_current_install(ctx)
+    probe = _runtime_probe_context(ctx)
+    entry = {
+        "dcc_type": "substance3d_painter",
+        "mcp_url": "http://127.0.0.1:18812/mcp",
+        "instance_id": "painter-123",
+        "adapter_version": _installer.__version__,
+        "pid": 123,
+        "version": "12.0.1",
+        "metadata": {"dcc_mcp_server_version": "0.22.6"},
+    }
+    _patch_verify_prerequisites(monkeypatch, ctx, probe)
+    monkeypatch.setattr(_installer, "query_runtime_state", lambda *_args, **_kwargs: {"entries": [entry]})
+    monkeypatch.setattr(
+        _installer,
+        "_observe_process_identity",
+        lambda _pid: {"pid": 123, "executable": str(ctx.host_path), "start_identity": "start-123"},
+    )
+
+    verify, _next_steps = _installer._verify(ctx, {})
+    assert verify["directly_usable"] is True
+
+    bad_entry = {**entry, "version": "11.0.1"}
+    monkeypatch.setattr(_installer, "query_runtime_state", lambda *_args, **_kwargs: {"entries": [bad_entry]})
+    verify, _next_steps = _installer._verify(ctx, {})
+
+    assert verify["directly_usable"] is False
+    assert verify["failure_stage"] == "readiness_identity"
+
+
 def test_invalid_json_cli_arguments_return_schema_valid_json_without_raw_stderr(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
