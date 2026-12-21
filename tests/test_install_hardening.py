@@ -951,6 +951,10 @@ def test_verify_accepts_normalized_core_registry_entry_from_services_json(
     assert verify["failure_stage"] == "readiness_identity"
 
 
+def test_entry_pid_rejects_excessively_long_digit_strings() -> None:
+    assert _installer._entry_pid({"metadata": {"dcc_pid": "1" * 4301}}) is None
+
+
 @pytest.mark.parametrize("bad_pid", [True, False, 12.5, "12.5", "abc", "0", -1, None])
 def test_entry_pid_rejects_non_integer_identities(bad_pid: object) -> None:
     assert _installer._entry_pid({"parent_pid": bad_pid, "metadata": {"dcc_pid": bad_pid}}) is None

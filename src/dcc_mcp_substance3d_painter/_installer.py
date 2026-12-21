@@ -1794,7 +1794,7 @@ def _entry_pid(entry: Mapping[str, Any]) -> Optional[int]:
             continue
         if isinstance(candidate, int):
             pid = candidate
-        elif isinstance(candidate, str) and re.fullmatch(r"[0-9]+", candidate.strip()):
+        elif isinstance(candidate, str) and re.fullmatch(r"[0-9]{1,18}", candidate.strip()):
             pid = int(candidate.strip())
         else:
             continue
