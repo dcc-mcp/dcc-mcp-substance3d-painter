@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.0...v0.8.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **diagnostics:** distinguish process identity from bootstrap identity in ping ([3966947](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/39669474410c17f89ca84849993014a1d4e8d3bf))
+* **diagnostics:** distinguish process identity from bootstrap identity in ping ([03b39e3](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/03b39e30e85a742e330589e2b257632f23918504))
+
 ## [0.8.0](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.7.1...v0.8.0) (2026-12-20)
 
 
