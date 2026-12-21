@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dcc-mcp-substance3d-painter"
-version = "0.8.1"
+version = "0.8.2"
 description = "DCC Buddy for Substance 3D Painter — Work with texture sets and painting projects through MCP"
 authors = [{ name = "Long Hao", email = "hal.long@outlook.com" }]
 readme = "README.md"
