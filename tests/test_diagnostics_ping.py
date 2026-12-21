@@ -26,7 +26,10 @@ def _load_ping() -> ModuleType:
 def ping(monkeypatch) -> ModuleType:
     """Load ping with a synthetic Painter host and a clean module namespace."""
     painter = ModuleType("substance_painter")
-    painter.version = "11.0.1"  # type: ignore[attr-defined]
+    application = ModuleType("substance_painter.application")
+    application.version_info = lambda: (11, 0, 1)  # type: ignore[attr-defined]
+    application.version = lambda: "11.0.1"  # type: ignore[attr-defined]
+    painter.application = application  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "substance_painter", painter)
     monkeypatch.delitem(sys.modules, BOOTSTRAP_MODULE, raising=False)
     module = _load_ping()
@@ -123,6 +126,15 @@ def test_verified_attestations_return_success_with_full_context(ping, monkeypatc
     assert context["process_start_identity"] == "windows-filetime:1"
     assert context["bootstrap_module_path"] == str(bootstrap_path.resolve())
     assert context["version"] == "11.0.1"
+
+
+def test_version_uses_documented_application_api(ping, monkeypatch):
+    painter = sys.modules["substance_painter"]
+    application = painter.application
+    monkeypatch.delattr(application, "version_info")
+    assert ping._host_version(painter) == "11.0.1"
+    monkeypatch.delattr(application, "version")
+    assert ping._host_version(painter) == "unknown"
 
 
 def test_identity_failure_helper_rejects_two_valid_attestations(ping):

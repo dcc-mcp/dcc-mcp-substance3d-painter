@@ -59,16 +59,19 @@ class SubstancePainterMcpServer(DccServerBase):
         try:
             import substance_painter  # Lazy import: provided by Painter.
 
-            host_version = str(getattr(substance_painter, "version", "") or "").strip()
-            if _VERSION_PATTERN.fullmatch(host_version):
-                return host_version
-            executable = str(getattr(substance_painter, "application", "") or "")
-            if executable:
-                executable_path = Path(executable)
-                name = executable_path.parent.name
-                match = re.search(r"Adobe Substance 3D Painter (\d+\.\d+\.\d+)", name)
-                if match and _VERSION_PATTERN.fullmatch(match.group(1)):
-                    return match.group(1)
+            application = getattr(substance_painter, "application", None)
+            version_info = getattr(application, "version_info", None)
+            if callable(version_info):
+                components = version_info()
+                if isinstance(components, (tuple, list)) and len(components) >= 3:
+                    candidate = ".".join(str(part) for part in components[:3])
+                    if _VERSION_PATTERN.fullmatch(candidate):
+                        return candidate
+            version = getattr(application, "version", None)
+            if callable(version):
+                candidate = str(version() or "").strip()
+                if _VERSION_PATTERN.fullmatch(candidate):
+                    return candidate
         except Exception:
             pass
         return super()._version_string()
