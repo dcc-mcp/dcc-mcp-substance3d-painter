@@ -75,7 +75,7 @@ def main(texture_set: str, maps: list[str], **_kwargs):
     parameters.set_enabled_bakers(enabled_bakers)
     state: dict[str, Any] = {
         "cancel_requested": False,
-        "cancellation_error": "",
+        "stop_error": "",
         "done": False,
         "handlers_connected": True,
         "message": "",
@@ -118,7 +118,11 @@ def main(texture_set: str, maps: list[str], **_kwargs):
         if not state["handlers_connected"]:
             return
         for event_type, callback in handlers:
-            event.DISPATCHER.disconnect(event_type, callback)
+            try:
+                event.DISPATCHER.disconnect(event_type, callback)
+            except Exception:
+                # Keep detaching the remaining callbacks even if Painter raises.
+                pass
         state["handlers_connected"] = False
 
     def request_native_stop() -> None:
@@ -129,9 +133,9 @@ def main(texture_set: str, maps: list[str], **_kwargs):
             try:
                 request_stop()
             except Exception as exc:
-                state["cancellation_error"] = f"Painter rejected the cancellation request: {exc}"
+                state["stop_error"] = f"Painter rejected the cancellation request: {exc}"
         else:
-            state["cancellation_error"] = "This Painter version did not return a cancellable bake handle"
+            state["stop_error"] = "This Painter version did not return a cancellable bake handle"
 
     def check_is_finished():
         token = current_cancel_token()
@@ -143,13 +147,23 @@ def main(texture_set: str, maps: list[str], **_kwargs):
         # leave stale callbacks on Painter's global dispatcher.
         if not state["done"] and time.monotonic() - started_at >= _HANDLER_CLEANUP_DEADLINE_SECS:
             state["status"] = "timeout"
-            state["message"] = f"Painter did not report a terminal bake event within {_HANDLER_CLEANUP_DEADLINE_SECS:g}s"
+            if state["cancel_requested"]:
+                state["message"] = (
+                    f"Painter did not report a terminal bake event after cancellation within "
+                    f"{_HANDLER_CLEANUP_DEADLINE_SECS:g}s"
+                )
+            else:
+                state["message"] = (
+                    f"Painter did not report a terminal bake event within {_HANDLER_CLEANUP_DEADLINE_SECS:g}s"
+                )
+            # Stop the native bake even though Core cancelled the request first.
+            request_native_stop()
             state["done"] = True
         if not state["done"]:
             return None
         disconnect_handlers()
         if state["status"] not in _SUCCESS_STATUSES or state["cancel_requested"]:
-            detail = state["cancellation_error"] or state["message"] or f"Painter reported status {state['status']!r}"
+            detail = state["message"] or state["stop_error"] or f"Painter reported status {state['status']!r}"
             return skill_error(
                 "Painter mesh-map baking failed",
                 detail,

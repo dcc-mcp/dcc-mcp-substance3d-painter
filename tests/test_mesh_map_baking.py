@@ -436,11 +436,14 @@ def test_timed_out_bake_disconnects_handlers_and_reports_failure(monkeypatch):
     class EventDispatcher:
         def __init__(self):
             self._callbacks = {}
+            self.disconnect_errors: dict = {}
 
         def connect(self, event_type, callback):
             self._callbacks.setdefault(event_type, []).append(callback)
 
         def disconnect(self, event_type, callback):
+            if event_type in self.disconnect_errors:
+                raise self.disconnect_errors[event_type]
             self._callbacks[event_type].remove(callback)
 
         def emit(self, event_type, payload):
@@ -487,13 +490,18 @@ def test_timed_out_bake_disconnects_handlers_and_reports_failure(monkeypatch):
     assert deferred.timeout_secs == script._BAKE_TIMEOUT_SECS
     assert event_dispatcher.listener_count(BakingProcessEnded) == 1
 
+    # A failing disconnect on the first handler must not leak the rest.
+    event_dispatcher.disconnect_errors[BakingProcessAboutToStart] = RuntimeError("host disconnected")
     result = deferred.check_is_finished()
 
     assert result["success"] is False
     assert result["context"]["native_status"] == "timeout"
-    assert result["context"]["cancellation_requested"] is False
+    assert "within 0s" in result["error"]
+    assert result["context"]["cancellation_requested"] is True
     assert event_dispatcher.listener_count(BakingProcessEnded) == 0
     assert event_dispatcher.listener_count(BakingProcessProgress) == 0
-    assert event_dispatcher.listener_count(BakingProcessAboutToStart) == 0
+    assert event_dispatcher.listener_count(BakingProcessAboutToStart) == 1
+    stop_source.request_stop.assert_called_once_with()
     # A second poll must be idempotent and must not double-disconnect.
     assert deferred.check_is_finished()["context"]["native_status"] == "timeout"
+    stop_source.request_stop.assert_called_once_with()
