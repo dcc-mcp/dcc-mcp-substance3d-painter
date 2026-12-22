@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.1...v0.8.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **install:** align verify identity with live registry fields ([#72](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/issues/72)) ([af7eca8](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/af7eca8d3d5750d9a8e06e6bb570f912f4e1ec53))
+
 ## [0.8.1](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.0...v0.8.1) (2026-12-21)
 
 
