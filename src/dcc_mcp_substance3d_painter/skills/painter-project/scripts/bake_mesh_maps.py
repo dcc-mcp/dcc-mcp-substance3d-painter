@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from dcc_mcp_core import DeferredToolResult, current_cancel_token
@@ -17,6 +18,11 @@ _BAKER_MEMBERS = {
     "world_space_normal": "WorldSpaceNormal",
 }
 _SUCCESS_STATUSES = {"completed", "succeeded", "success"}
+_BAKE_TIMEOUT_SECS = 1800.0
+# Disconnect native event handlers before Core's own deferred deadline so a
+# bake that never emits BakingProcessEnded cannot leak callbacks on the global
+# Painter dispatcher when Core gives up on the tool result.
+_HANDLER_CLEANUP_DEADLINE_SECS = _BAKE_TIMEOUT_SECS - 30.0
 
 
 def _value(event: object, name: str, default: Any = None) -> Any:
@@ -106,6 +112,7 @@ def main(texture_set: str, maps: list[str], **_kwargs):
         raise
     request_stop = getattr(stop_source, "request_stop", None)
     cancellation_supported = callable(request_stop)
+    started_at = time.monotonic()
 
     def disconnect_handlers() -> None:
         if not state["handlers_connected"]:
@@ -114,17 +121,30 @@ def main(texture_set: str, maps: list[str], **_kwargs):
             event.DISPATCHER.disconnect(event_type, callback)
         state["handlers_connected"] = False
 
+    def request_native_stop() -> None:
+        if state["cancel_requested"]:
+            return
+        state["cancel_requested"] = True
+        if cancellation_supported:
+            try:
+                request_stop()
+            except Exception as exc:
+                state["cancellation_error"] = f"Painter rejected the cancellation request: {exc}"
+        else:
+            state["cancellation_error"] = "This Painter version did not return a cancellable bake handle"
+
     def check_is_finished():
         token = current_cancel_token()
         if not state["done"] and token is not None and token.cancelled and not state["cancel_requested"]:
-            state["cancel_requested"] = True
-            if cancellation_supported:
-                try:
-                    request_stop()
-                except Exception as exc:
-                    state["cancellation_error"] = f"Painter rejected the cancellation request: {exc}"
-            else:
-                state["cancellation_error"] = "This Painter version did not return a cancellable bake handle"
+            request_native_stop()
+        # Painter can finish a bake without ever emitting BakingProcessEnded
+        # (for example when a high-poly mesh is missing). Core polls this
+        # callback until its own timeout; resolve early so a dead bake cannot
+        # leave stale callbacks on Painter's global dispatcher.
+        if not state["done"] and time.monotonic() - started_at >= _HANDLER_CLEANUP_DEADLINE_SECS:
+            state["status"] = "timeout"
+            state["message"] = f"Painter did not report a terminal bake event within {_HANDLER_CLEANUP_DEADLINE_SECS:g}s"
+            state["done"] = True
         if not state["done"]:
             return None
         disconnect_handlers()
@@ -182,7 +202,11 @@ def main(texture_set: str, maps: list[str], **_kwargs):
             resolution=resolution_readback,
         )
 
-    return DeferredToolResult(check_is_finished=check_is_finished, timeout_secs=1800.0, poll_interval_secs=0.1)
+    return DeferredToolResult(
+        check_is_finished=check_is_finished,
+        timeout_secs=_BAKE_TIMEOUT_SECS,
+        poll_interval_secs=0.1,
+    )
 
 
 if __name__ == "__main__":

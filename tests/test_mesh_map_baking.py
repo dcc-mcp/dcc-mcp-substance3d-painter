@@ -414,3 +414,86 @@ def test_successful_bake_reads_back_resources_and_texture_set_resolution(monkeyp
     assert result["context"]["mesh_map_resources"] == {"normal": "resource://project0/Body_Normal"}
     assert result["context"]["resolution"] == {"width": 2048, "height": 2048}
     texture_set.get_mesh_map_resource.assert_called_once_with(normal_usage)
+
+
+def test_timed_out_bake_disconnects_handlers_and_reports_failure(monkeypatch):
+    """A bake that never emits BakingProcessEnded must not leak dispatcher callbacks."""
+    texture_set = MagicMock()
+    texture_set.name.return_value = "Body"
+    parameters = MagicMock()
+    stop_source = MagicMock()
+    stop_source.request_stop.return_value = True
+
+    class BakingProcessAboutToStart:
+        pass
+
+    class BakingProcessProgress:
+        pass
+
+    class BakingProcessEnded:
+        pass
+
+    class EventDispatcher:
+        def __init__(self):
+            self._callbacks = {}
+
+        def connect(self, event_type, callback):
+            self._callbacks.setdefault(event_type, []).append(callback)
+
+        def disconnect(self, event_type, callback):
+            self._callbacks[event_type].remove(callback)
+
+        def emit(self, event_type, payload):
+            for callback in tuple(self._callbacks.get(event_type, ())):
+                callback(payload)
+
+        def listener_count(self, event_type) -> int:
+            return len(self._callbacks.get(event_type, ()))
+
+    event_dispatcher = EventDispatcher()
+    project = ModuleType("substance_painter.project")
+    project.is_open = MagicMock(return_value=True)
+    textureset = ModuleType("substance_painter.textureset")
+    textureset.all_texture_sets = MagicMock(return_value=[texture_set])
+    textureset.MeshMapUsage = SimpleNamespace(Normal="normal")
+    baking = ModuleType("substance_painter.baking")
+    baking.BakingParameters = MagicMock()
+    baking.BakingParameters.from_texture_set.return_value = parameters
+    baking.bake_async = MagicMock(return_value=stop_source)
+    event = ModuleType("substance_painter.event")
+    event.BakingProcessAboutToStart = BakingProcessAboutToStart
+    event.BakingProcessProgress = BakingProcessProgress
+    event.BakingProcessEnded = BakingProcessEnded
+    event.DISPATCHER = event_dispatcher
+    painter = ModuleType("substance_painter")
+    for name, module in (
+        ("substance_painter", painter),
+        ("substance_painter.project", project),
+        ("substance_painter.textureset", textureset),
+        ("substance_painter.baking", baking),
+        ("substance_painter.event", event),
+    ):
+        monkeypatch.setitem(sys.modules, name, module)
+
+    script_path = SKILL / "scripts" / "bake_mesh_maps.py"
+    spec = __import__("importlib.util").util.spec_from_file_location("bake_mesh_maps_timeout", script_path)
+    assert spec and spec.loader
+    script = __import__("importlib.util").util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    # Force the handler-cleanup deadline to elapse without waiting 30 minutes.
+    monkeypatch.setattr(script, "_HANDLER_CLEANUP_DEADLINE_SECS", 0.0)
+    deferred = script.main(texture_set="Body", maps=["normal"])
+    assert deferred.timeout_secs == script._BAKE_TIMEOUT_SECS
+    assert event_dispatcher.listener_count(BakingProcessEnded) == 1
+
+    result = deferred.check_is_finished()
+
+    assert result["success"] is False
+    assert result["context"]["native_status"] == "timeout"
+    assert result["context"]["cancellation_requested"] is False
+    assert event_dispatcher.listener_count(BakingProcessEnded) == 0
+    assert event_dispatcher.listener_count(BakingProcessProgress) == 0
+    assert event_dispatcher.listener_count(BakingProcessAboutToStart) == 0
+    # A second poll must be idempotent and must not double-disconnect.
+    assert deferred.check_is_finished()["context"]["native_status"] == "timeout"
