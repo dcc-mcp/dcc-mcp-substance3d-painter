@@ -332,8 +332,10 @@ tools:
   - name: bake_mesh_maps
     description: >-
       Bake selected mesh maps for exactly one Painter texture set as a core-managed job.
-      Returns immediately with a job ID; poll jobs_get_status for terminal status. Core
-      cancellation is forwarded to Painter's native bake stop source, and success requires
+      Returns immediately with a job ID; poll jobs_get_status for terminal status. Native
+      stop is requested on bake timeout and when cancellation is observed in the deferred
+      poll callback; Core checks cancellation before polling, so client cancellation may
+      return a Core cancellation error without stopping the native bake. Success requires
       mesh-map resource plus texture-set resolution readback.
     input_schema:
       type: object

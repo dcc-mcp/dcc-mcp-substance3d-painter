@@ -109,7 +109,14 @@ visual-quality judgement.
 Mesh-map baking accepts one exact texture-set name and a bounded baker list per
 call. It returns a core job ID immediately; poll `jobs_get_status` until the
 native Painter event reports a terminal result. Painter owns this monolithic
-operation. Core cancellation is forwarded to the native stop source; the job
-does not report cancellation until Painter emits its terminal event. A
-successful result includes the baked resource URLs and the texture-set
-resolution read back from Painter.
+operation. When cancellation is observed inside the deferred polling callback,
+it is forwarded to Painter's native stop source; however, the current Core
+runtime checks cancellation before each poll and aborts the poll loop before
+invoking the callback, so a client cancellation normally returns a Core
+cancellation error without stopping the native bake or detaching its event
+handlers (upstream Core needs a deferred cancellation/cleanup hook). If Painter
+never emits a terminal event, the job requests a native stop, resolves with a
+`timeout` status just before Core's own deadline, and detaches its native event
+handlers, so a stalled bake cannot leak callbacks on Painter's global
+dispatcher. A successful result includes the baked resource URLs and the
+texture-set resolution read back from Painter.
