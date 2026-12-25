@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.3](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.2...v0.8.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **baking:** detach native handlers when a bake never completes ([b79fcff](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/b79fcff5b07e1954eb7367b0fd0fba8aa95db60c))
+* **baking:** detach native handlers when a bake never completes ([a2d6d7f](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/a2d6d7fee9972a8db50915106be13517be924f9c))
+* **baking:** stop stalled bakes and align cancellation contract ([800edf4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/800edf404a1cbb140acbdd44fd5700ae10a694cb))
+
 ## [0.8.2](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.1...v0.8.2) (2026-12-21)
 
 
