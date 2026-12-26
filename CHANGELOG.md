@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.3...v0.8.4) (2026-12-26)
+
+
+### Documentation
+
+* refresh the generated DCC Buddy host matrix pointer ([#77](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/issues/77)) ([1264bf4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/1264bf410cc1a3f1be4c5e27299794d78bd05983))
+
 ## [0.8.3](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.2...v0.8.3) (2026-12-24)
 
 
