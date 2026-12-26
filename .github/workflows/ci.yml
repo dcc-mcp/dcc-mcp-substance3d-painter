@@ -101,7 +101,7 @@ jobs:
       matrix:
         core-spec:
           - "dcc-mcp-core==0.22.2"
-          - "dcc-mcp-core>=0.22.2,<1.0.0"
+          - "dcc-mcp-core>=0.22.2,<0.23.0"
     steps:
       - uses: actions/checkout@v6
         with:

@@ -13,7 +13,7 @@ path and starts the embedded DCC Buddy server on Painter's main thread.
 
 - Substance 3D Painter 7.2 or newer.
 - Python 3.9 or newer for the wheel environment.
-- `dcc-mcp-core>=0.22.2,<1.0.0` in that same environment.
+- `dcc-mcp-core>=0.22.2,<0.23.0` in that same environment.
 - Write access to the current user's Painter resource profile.
 
 Install or update the wheel in the exact interpreter that the lifecycle
