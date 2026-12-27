@@ -119,13 +119,78 @@ def test_uses_released_core_02015_contract_and_official_schema() -> None:
     runbook = (root / "install.md").read_text(encoding="utf-8")
 
     assert _installer.MIN_CORE_VERSION == "0.22.2"
-    assert "dcc-mcp-core>=0.22.2,<1.0.0" in pyproject
-    assert "dcc-mcp-core>=0.22.2" in runbook
+    assert "dcc-mcp-core>=0.22.2,<0.23.0" in pyproject
+    assert "dcc-mcp-core>=0.22.2,<0.23.0" in runbook
     assert not (root / "src" / "dcc_mcp_substance3d_painter" / "_install_contract.py").exists()
 
     from dcc_mcp_core.deployment import load_install_sop_schema
 
     Draft202012Validator.check_schema(load_install_sop_schema())
+
+
+def test_core_dependency_declares_single_minor_upper_bound(tmp_path: Path) -> None:
+    import re
+    import subprocess
+    import zipfile
+
+    from dcc_mcp_core.deployment import core_bounds
+    from packaging.requirements import Requirement
+
+    root = Path(__file__).resolve().parents[1]
+    pyproject_text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'dependencies\s*=\s*\[\s*"(dcc-mcp-core[^"]+)"\s*\]', pyproject_text)
+    assert match is not None
+    declaration = match.group(1)
+    requirement = Requirement(declaration)
+
+    report = core_bounds.evaluate(declaration)
+    assert report["ok"] is True
+    assert report["codes"] == []
+    assert report["lower"] == f">={_installer.MIN_CORE_VERSION}"
+    assert report["upper"] == "<0.23.0"
+
+    wide = core_bounds.evaluate(f"dcc-mcp-core>={_installer.MIN_CORE_VERSION},<1.0.0")
+    assert wide["ok"] is False
+    assert "upper_bound_too_wide" in wide["codes"]
+
+    spec = str(requirement.specifier)
+    assert core_bounds.check_runtime(spec, "0.22.2")["ok"] is True
+    assert core_bounds.check_runtime(spec, "0.22.7")["ok"] is True
+    newer = core_bounds.check_runtime(spec, "0.23.0")
+    assert newer["ok"] is False
+    assert newer["verdict"] == "core_newer_than_declared"
+
+    ci_text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert f'- "{declaration}"' in ci_text
+    assert "dcc-mcp-core>=0.22.2,<1.0.0" not in ci_text
+
+    # verify_wheel.py must reject a wide upper bound in wheel METADATA.
+    bad_wheel = tmp_path / "dcc_mcp_substance3d_painter-0.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(bad_wheel, "w") as archive:
+        for rel in (
+            "dcc_mcp_substance3d_painter/_installer.py",
+            "dcc_mcp_substance3d_painter/_probe_supervisor.py",
+            "dcc_mcp_substance3d_painter/materialized_script_executor.py",
+            "dcc_mcp_substance3d_painter/skills/painter-project/SKILL.md",
+            "dcc_mcp_substance3d_painter/skills/painter-project/tools.yaml",
+            "dcc_mcp_substance3d_painter/skills/painter-project/scripts/execute_materialized_script.py",
+        ):
+            archive.writestr(rel, "")
+        archive.writestr(
+            "dcc_mcp_substance3d_painter-0.0.0.dist-info/METADATA",
+            "Metadata-Version: 2.3\n"
+            "Name: dcc-mcp-substance3d-painter\n"
+            "Version: 0.0.0\n"
+            "Requires-Dist: dcc-mcp-core>=0.22.2,<1.0.0\n",
+        )
+    proc = subprocess.run(
+        [sys.executable, str(root / "tools" / "verify_wheel.py"), str(bad_wheel)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert ">=0.22.2,<0.23.0" in (proc.stdout + proc.stderr)
 
 
 def test_report_schema_version_matches_the_published_schema_const() -> None:
