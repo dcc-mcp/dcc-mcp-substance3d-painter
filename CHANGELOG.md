@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.3...v0.8.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** narrow dcc-mcp-core upper bound to &lt;0.23.0 ([#79](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/issues/79)) ([4b22378](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/4b223782d6cec80fa7b0949e6b67f728402878db))
+
+
+### Documentation
+
+* refresh the generated DCC Buddy host matrix pointer ([#77](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/issues/77)) ([1264bf4](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/commit/1264bf410cc1a3f1be4c5e27299794d78bd05983))
+
 ## [0.8.3](https://github.com/dcc-mcp/dcc-mcp-substance3d-painter/compare/v0.8.2...v0.8.3) (2026-12-24)
 
 
